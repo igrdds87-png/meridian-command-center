@@ -1,0 +1,177 @@
+export type PriorityLevel = 'Baixa' | 'Normal' | 'Alta';
+
+/**
+ * Recorrência flexível compatível com versões anteriores:
+ * - Legado string ('Nenhuma' | 'Diária' | 'Dias úteis' | 'Semanal' | 'Mensal')
+ * - Nova estrutura RecurrenceConfig para Diariamente, Semanalmente (múltiplos dias),
+ *   Mensalmente, Anualmente e Personalizada (a cada X dias ou semanas).
+ */
+export type RecurrenceRule = 'Nenhuma' | 'Diária' | 'Dias úteis' | 'Semanal' | 'Mensal' | 'Anual' | 'Personalizada';
+
+export type RecurrenceFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
+
+export interface RecurrenceConfig {
+  frequency: RecurrenceFrequency;
+  weekdays?: number[]; // 0=Dom .. 6=Sáb (para frequency === 'weekly')
+  interval?: number; // >= 1 (para frequency === 'custom')
+  unit?: 'days' | 'weeks'; // para frequency === 'custom'
+}
+
+export type ListAccentColor = 'graphite' | 'slate' | 'sage' | 'amber' | 'rose' | 'plum';
+
+export interface ReminderList {
+  id: string;
+  name: string;
+  color?: ListAccentColor;
+  isDefault?: boolean;
+}
+
+export interface Reminder {
+  id: string;
+  title: string;
+  description: string;
+  date: string; // '' ou YYYY-MM-DD
+  time: string; // '' ou HH:mm
+  priority: PriorityLevel;
+  listId: string;
+  recurrence: RecurrenceRule;
+  recurrenceConfig?: RecurrenceConfig;
+  completed: boolean;
+  completedAt: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type AcademicActivityType =
+  | 'Prova'
+  | 'Trabalho'
+  | 'Entrega'
+  | 'Seminário'
+  | 'Apresentação'
+  | 'Leitura'
+  | 'Atividade'
+  | 'Aula'
+  | 'Evento acadêmico'
+  | 'Outro';
+
+export type AcademicActivityStatus =
+  | 'Não iniciado'
+  | 'Em andamento'
+  | 'Concluído'
+  | 'Entregue'
+  | 'Cancelado';
+
+export interface AcademicSubject {
+  id: string;
+  name: string;
+  professor: string;
+  classGroup: string;
+  schedule: string;
+  semester: string;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AcademicActivity {
+  id: string;
+  subjectId: string; // '' se sem disciplina vinculada
+  title: string;
+  type: AcademicActivityType;
+  description: string;
+  date: string; // YYYY-MM-DD
+  time: string; // '' ou HH:mm
+  dueDate: string; // '' ou YYYY-MM-DD
+  priority: PriorityLevel;
+  status: AcademicActivityStatus;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoredPdfDocument {
+  id: string; // 'official-academic-calendar'
+  filename: string;
+  mimeType: 'application/pdf';
+  sizeBytes: number;
+  data: ArrayBuffer;
+  uploadedAt: number;
+}
+
+export type CalendarEventCategory =
+  | 'Pessoal'
+  | 'Audiência'
+  | 'Reunião'
+  | 'Consulta'
+  | 'Evento'
+  | 'Outro';
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  description: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // '' se allDay, senão HH:mm
+  endTime: string; // '' ou HH:mm
+  allDay: boolean;
+  location: string;
+  category: CalendarEventCategory;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AppLink {
+  id: string;
+  label: string;
+  url: string; // '' se configuração pendente ou https://...
+  order: number;
+  visible: boolean;
+  isSystem?: boolean;
+}
+
+export interface KeyValueRecord<T = unknown> {
+  key: string;
+  value: T;
+}
+
+export interface PinConfig {
+  enabled: boolean;
+  salt: string;
+  hash: string;
+  inactivityMinutes: number; // 0 = imediato ao reabrir, 5, 15, 30
+}
+
+export interface UserPreferences {
+  assistantUrl: string;
+  academicPortalUrl: string;
+  privacyModeDefault: boolean;
+  pinConfig: PinConfig;
+}
+
+export interface NotificationSettings {
+  enabled: boolean;
+  leadMinutes: number; // mantido para compatibilidade
+  alertAtTime: boolean; // No horário agendado
+  alertOneHourBefore: boolean; // 1 hora antes
+  alertOneDayBefore: boolean; // 1 dia antes
+  notifyAgenda: boolean;
+  notifyReminders: boolean;
+  notifyAcademic: boolean;
+}
+
+export interface MeridianBackupPayload {
+  app: 'MERIDIAN_COMMAND_CENTER';
+  version: 1;
+  exportedAt: string;
+  data: {
+    reminders: Reminder[];
+    reminderLists: ReminderList[];
+    academicSubjects: AcademicSubject[];
+    academicActivities: AcademicActivity[];
+    calendarEvents: CalendarEvent[];
+    appLinks: AppLink[];
+    userPreferences: UserPreferences;
+    notificationSettings: NotificationSettings;
+  };
+}

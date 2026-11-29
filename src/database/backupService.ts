@@ -1,0 +1,485 @@
+import {
+  DEFAULT_APP_LINKS,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  DEFAULT_REMINDER_LISTS,
+  DEFAULT_USER_PREFERENCES,
+  getDb,
+} from './db';
+import { loadAllData } from './repositories';
+import type {
+  AcademicActivity,
+  AcademicActivityStatus,
+  AcademicActivityType,
+  AcademicSubject,
+  AppLink,
+  CalendarEvent,
+  CalendarEventCategory,
+  MeridianBackupPayload,
+  NotificationSettings,
+  PriorityLevel,
+  RecurrenceRule,
+  Reminder,
+  ReminderList,
+  UserPreferences,
+} from './types';
+import { decryptBackupEnvelope, encryptBackupPayload } from '../services/cryptoService';
+import { isSafeHttpsUrl } from '../services/urlValidation';
+import { getTodayStr, isValidDateStr, isValidTimeStr } from '../utils/dates';
+
+export const MAX_BACKUP_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const VALID_PRIORITIES = new Set<PriorityLevel>(['Baixa', 'Normal', 'Alta']);
+const VALID_RECURRENCES = new Set<RecurrenceRule>([
+  'Nenhuma',
+  'Diária',
+  'Dias úteis',
+  'Semanal',
+  'Mensal',
+  'Anual',
+  'Personalizada',
+]);
+const VALID_ACTIVITY_TYPES = new Set<AcademicActivityType>([
+  'Prova',
+  'Trabalho',
+  'Entrega',
+  'Seminário',
+  'Apresentação',
+  'Leitura',
+  'Atividade',
+  'Aula',
+  'Evento acadêmico',
+  'Outro',
+]);
+const VALID_ACTIVITY_STATUSES = new Set<AcademicActivityStatus>([
+  'Não iniciado',
+  'Em andamento',
+  'Concluído',
+  'Entregue',
+  'Cancelado',
+]);
+const VALID_EVENT_CATEGORIES = new Set<CalendarEventCategory>([
+  'Pessoal',
+  'Audiência',
+  'Reunião',
+  'Consulta',
+  'Evento',
+  'Outro',
+]);
+
+/**
+ * Remove recursivamente chaves perigosas contra Prototype Pollution.
+ */
+export function stripDangerousKeys<T>(input: T): T {
+  if (Array.isArray(input)) {
+    return input.map((item) => stripDangerousKeys(item)) as unknown as T;
+  }
+  if (input !== null && typeof input === 'object') {
+    const clean: Record<string, unknown> = Object.create(null);
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      clean[k] = stripDangerousKeys(v);
+    }
+    return Object.assign({}, clean) as T;
+  }
+  return input;
+}
+
+function asCleanStr(v: unknown, maxLen = 500, fallback = ''): string {
+  if (typeof v !== 'string') return fallback;
+  return v.trim().slice(0, maxLen);
+}
+
+function asTimestamp(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : Date.now();
+}
+
+function sanitizeReminder(raw: unknown): Reminder | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = asCleanStr(r.id, 120);
+  const title = asCleanStr(r.title, 200);
+  if (!id || !title) return null;
+  const date = isValidDateStr(r.date) ? r.date : '';
+  const time = isValidTimeStr(r.time) ? r.time : '';
+  const priority = VALID_PRIORITIES.has(r.priority as PriorityLevel) ? (r.priority as PriorityLevel) : 'Normal';
+  const recurrence = VALID_RECURRENCES.has(r.recurrence as RecurrenceRule)
+    ? (r.recurrence as RecurrenceRule)
+    : 'Nenhuma';
+  return {
+    id,
+    title,
+    description: asCleanStr(r.description, 2000),
+    date,
+    time,
+    priority,
+    listId: asCleanStr(r.listId, 120, ''),
+    recurrence,
+    recurrenceConfig:
+      r.recurrenceConfig && typeof r.recurrenceConfig === 'object'
+        ? (r.recurrenceConfig as Reminder['recurrenceConfig'])
+        : undefined,
+    completed: Boolean(r.completed),
+    completedAt: isValidDateStr(r.completedAt) ? r.completedAt : null,
+    createdAt: asTimestamp(r.createdAt),
+    updatedAt: asTimestamp(r.updatedAt),
+  };
+}
+
+function sanitizeReminderList(raw: unknown): ReminderList | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const l = raw as Record<string, unknown>;
+  const id = asCleanStr(l.id, 120);
+  const name = asCleanStr(l.name, 80);
+  if (!id || !name) return null;
+  const VALID_COLORS = new Set(['graphite', 'slate', 'sage', 'amber', 'rose', 'plum']);
+  return {
+    id,
+    name,
+    color: VALID_COLORS.has(String(l.color)) ? (l.color as ReminderList['color']) : 'graphite',
+    isDefault: Boolean(l.isDefault),
+  };
+}
+
+function sanitizeSubject(raw: unknown): AcademicSubject | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Record<string, unknown>;
+  const id = asCleanStr(s.id, 120);
+  const name = asCleanStr(s.name, 160);
+  if (!id || !name) return null;
+  return {
+    id,
+    name,
+    professor: asCleanStr(s.professor, 120),
+    classGroup: asCleanStr(s.classGroup, 80),
+    schedule: asCleanStr(s.schedule, 120),
+    semester: asCleanStr(s.semester, 40),
+    notes: asCleanStr(s.notes, 2000),
+    createdAt: asTimestamp(s.createdAt),
+    updatedAt: asTimestamp(s.updatedAt),
+  };
+}
+
+function sanitizeActivity(raw: unknown): AcademicActivity | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const a = raw as Record<string, unknown>;
+  const id = asCleanStr(a.id, 120);
+  const title = asCleanStr(a.title, 200);
+  const date = isValidDateStr(a.date) ? a.date : '';
+  if (!id || !title || !date) return null;
+  return {
+    id,
+    subjectId: asCleanStr(a.subjectId, 120),
+    title,
+    type: VALID_ACTIVITY_TYPES.has(a.type as AcademicActivityType) ? (a.type as AcademicActivityType) : 'Atividade',
+    description: asCleanStr(a.description, 2000),
+    date,
+    time: isValidTimeStr(a.time) ? a.time : '',
+    dueDate: isValidDateStr(a.dueDate) ? a.dueDate : date,
+    priority: VALID_PRIORITIES.has(a.priority as PriorityLevel) ? (a.priority as PriorityLevel) : 'Normal',
+    status: VALID_ACTIVITY_STATUSES.has(a.status as AcademicActivityStatus)
+      ? (a.status as AcademicActivityStatus)
+      : 'Não iniciado',
+    notes: asCleanStr(a.notes, 2000),
+    createdAt: asTimestamp(a.createdAt),
+    updatedAt: asTimestamp(a.updatedAt),
+  };
+}
+
+function sanitizeEvent(raw: unknown): CalendarEvent | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const e = raw as Record<string, unknown>;
+  const id = asCleanStr(e.id, 120);
+  const title = asCleanStr(e.title, 200);
+  const date = isValidDateStr(e.date) ? e.date : '';
+  if (!id || !title || !date) return null;
+  const allDay = Boolean(e.allDay);
+  return {
+    id,
+    title,
+    description: asCleanStr(e.description, 2000),
+    date,
+    startTime: allDay ? '' : isValidTimeStr(e.startTime) ? e.startTime : '09:00',
+    endTime: allDay ? '' : isValidTimeStr(e.endTime) ? e.endTime : '',
+    allDay,
+    location: asCleanStr(e.location, 180),
+    category: VALID_EVENT_CATEGORIES.has(e.category as CalendarEventCategory)
+      ? (e.category as CalendarEventCategory)
+      : 'Pessoal',
+    notes: asCleanStr(e.notes, 2000),
+    createdAt: asTimestamp(e.createdAt),
+    updatedAt: asTimestamp(e.updatedAt),
+  };
+}
+
+function sanitizeAppLink(raw: unknown, idx: number): AppLink | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const l = raw as Record<string, unknown>;
+  const id = asCleanStr(l.id, 120);
+  const label = asCleanStr(l.label, 80);
+  if (!id || !label) return null;
+  const rawUrl = asCleanStr(l.url, 500);
+  const safeUrl = rawUrl === '' ? '' : isSafeHttpsUrl(rawUrl) ? rawUrl : '';
+  return {
+    id,
+    label,
+    url: safeUrl,
+    order: Number.isFinite(Number(l.order)) ? Math.trunc(Number(l.order)) : idx,
+    visible: l.visible !== false,
+    isSystem: Boolean(l.isSystem),
+  };
+}
+
+function sanitizePreferences(raw: unknown): UserPreferences {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_USER_PREFERENCES };
+  const p = raw as Record<string, unknown>;
+  const assistantRaw = asCleanStr(p.assistantUrl, 500);
+  const portalRaw = asCleanStr(p.academicPortalUrl, 500);
+  // Por segurança, o hash do PIN não é importado silenciosamente sobre outro dispositivo
+  return {
+    assistantUrl: isSafeHttpsUrl(assistantRaw) ? assistantRaw : '',
+    academicPortalUrl: isSafeHttpsUrl(portalRaw) ? portalRaw : '',
+    privacyModeDefault: Boolean(p.privacyModeDefault),
+    pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
+  };
+}
+
+function sanitizeNotificationSettings(raw: unknown): NotificationSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_NOTIFICATION_SETTINGS };
+  const n = raw as Record<string, unknown>;
+  const lead = Number(n.leadMinutes);
+  return {
+    enabled: Boolean(n.enabled),
+    leadMinutes: Number.isFinite(lead) && lead >= 5 && lead <= 120 ? Math.trunc(lead) : 15,
+    alertAtTime: n.alertAtTime !== false,
+    alertOneHourBefore: n.alertOneHourBefore !== false,
+    alertOneDayBefore: n.alertOneDayBefore !== false,
+    notifyAgenda: n.notifyAgenda !== false,
+    notifyReminders: n.notifyReminders !== false,
+    notifyAcademic: n.notifyAcademic !== false,
+  };
+}
+
+export function validateAndSanitizeBackup(rawInput: unknown): MeridianBackupPayload {
+  const safe = stripDangerousKeys(rawInput);
+  if (!safe || typeof safe !== 'object') {
+    throw new Error('Estrutura de backup inválida.');
+  }
+
+  const root = safe as Record<string, unknown>;
+  if (root.app !== 'MERIDIAN_COMMAND_CENTER' || root.version !== 1 || !root.data || typeof root.data !== 'object') {
+    throw new Error('Arquivo incompatível. Utilize um backup exportado pela Meridian (versão 1).');
+  }
+
+  const data = root.data as Record<string, unknown>;
+  const reminders = Array.isArray(data.reminders)
+    ? data.reminders.map(sanitizeReminder).filter((x): x is Reminder => x !== null)
+    : [];
+  const reminderLists = Array.isArray(data.reminderLists)
+    ? data.reminderLists.map(sanitizeReminderList).filter((x): x is ReminderList => x !== null)
+    : [...DEFAULT_REMINDER_LISTS];
+  const academicSubjects = Array.isArray(data.academicSubjects)
+    ? data.academicSubjects.map(sanitizeSubject).filter((x): x is AcademicSubject => x !== null)
+    : [];
+  const academicActivities = Array.isArray(data.academicActivities)
+    ? data.academicActivities.map(sanitizeActivity).filter((x): x is AcademicActivity => x !== null)
+    : [];
+  const calendarEvents = Array.isArray(data.calendarEvents)
+    ? data.calendarEvents.map(sanitizeEvent).filter((x): x is CalendarEvent => x !== null)
+    : [];
+  const appLinks = Array.isArray(data.appLinks)
+    ? data.appLinks.map((item, i) => sanitizeAppLink(item, i)).filter((x): x is AppLink => x !== null)
+    : [...DEFAULT_APP_LINKS];
+
+  return {
+    app: 'MERIDIAN_COMMAND_CENTER',
+    version: 1,
+    exportedAt: typeof root.exportedAt === 'string' ? root.exportedAt : new Date().toISOString(),
+    data: {
+      reminders,
+      reminderLists: reminderLists.length > 0 ? reminderLists : [...DEFAULT_REMINDER_LISTS],
+      academicSubjects,
+      academicActivities,
+      calendarEvents,
+      appLinks: appLinks.length > 0 ? appLinks : [...DEFAULT_APP_LINKS],
+      userPreferences: sanitizePreferences(data.userPreferences),
+      notificationSettings: sanitizeNotificationSettings(data.notificationSettings),
+    },
+  };
+}
+
+export async function buildBackupPayload(): Promise<MeridianBackupPayload> {
+  const snapshot = await loadAllData();
+  // Remove hash/salt do PIN local da exportação por segurança
+  const sanitizedPrefs: UserPreferences = {
+    ...snapshot.userPreferences,
+    pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
+  };
+
+  return {
+    app: 'MERIDIAN_COMMAND_CENTER',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      ...snapshot,
+      userPreferences: sanitizedPrefs,
+    },
+  };
+}
+
+export function triggerFileDownload(content: string, filename: string, mimeType = 'application/json'): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function exportStandardJsonBackup(prefix = 'meridian-backup'): Promise<string> {
+  const payload = await buildBackupPayload();
+  const filename = `${prefix}-${getTodayStr()}.json`;
+  triggerFileDownload(JSON.stringify(payload, null, 2), filename, 'application/json');
+  return filename;
+}
+
+export async function exportEncryptedMeridianBackup(password: string): Promise<string> {
+  const payload = await buildBackupPayload();
+  const envelope = await encryptBackupPayload(payload, password);
+  const filename = `meridian-backup-${getTodayStr()}.meridian`;
+  triggerFileDownload(JSON.stringify(envelope, null, 2), filename, 'application/octet-stream');
+  return filename;
+}
+
+export interface ParsedBackupPreview {
+  payload: MeridianBackupPayload;
+  encrypted: boolean;
+  counts: {
+    reminders: number;
+    academicSubjects: number;
+    academicActivities: number;
+    calendarEvents: number;
+    appLinks: number;
+  };
+}
+
+export async function parseBackupFile(file: File, password?: string): Promise<ParsedBackupPreview> {
+  if (file.size > MAX_BACKUP_SIZE_BYTES) {
+    throw new Error('Arquivo excede o limite máximo de segurança de 5 MB.');
+  }
+
+  const text = await file.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('O arquivo selecionado não contém JSON válido.');
+  }
+
+  const clean = stripDangerousKeys(parsed) as Record<string, unknown>;
+  const isEncrypted = clean && clean.format === 'meridian-encrypted-v1';
+
+  let rawPayload: unknown = clean;
+  if (isEncrypted) {
+    if (!password) {
+      throw new Error('PASSWORD_REQUIRED');
+    }
+    rawPayload = await decryptBackupEnvelope(clean, password);
+  }
+
+  const validated = validateAndSanitizeBackup(rawPayload);
+
+  return {
+    payload: validated,
+    encrypted: Boolean(isEncrypted),
+    counts: {
+      reminders: validated.data.reminders.length,
+      academicSubjects: validated.data.academicSubjects.length,
+      academicActivities: validated.data.academicActivities.length,
+      calendarEvents: validated.data.calendarEvents.length,
+      appLinks: validated.data.appLinks.length,
+    },
+  };
+}
+
+export async function applyImportedBackup(
+  payload: MeridianBackupPayload,
+  mode: 'merge' | 'replace'
+): Promise<void> {
+  if (mode === 'replace') {
+    // Backup automático de segurança antes de substituir
+    await exportStandardJsonBackup('meridian-seguranca-pre-substituicao');
+  }
+
+  const db = await getDb();
+  const currentPrefsRow = await db.get('userPreferences', 'preferences');
+  const currentPrefs = (currentPrefsRow?.value as UserPreferences) || DEFAULT_USER_PREFERENCES;
+
+  const tx = db.transaction(
+    [
+      'reminders',
+      'reminderLists',
+      'academicSubjects',
+      'academicActivities',
+      'calendarEvents',
+      'appLinks',
+      'userPreferences',
+      'notificationSettings',
+    ],
+    'readwrite'
+  );
+
+  if (mode === 'replace') {
+    await tx.objectStore('reminders').clear();
+    await tx.objectStore('reminderLists').clear();
+    await tx.objectStore('academicSubjects').clear();
+    await tx.objectStore('academicActivities').clear();
+    await tx.objectStore('calendarEvents').clear();
+    await tx.objectStore('appLinks').clear();
+  }
+
+  for (const list of payload.data.reminderLists) {
+    await tx.objectStore('reminderLists').put(list);
+  }
+  for (const rem of payload.data.reminders) {
+    await tx.objectStore('reminders').put(rem);
+  }
+  for (const subj of payload.data.academicSubjects) {
+    await tx.objectStore('academicSubjects').put(subj);
+  }
+  for (const act of payload.data.academicActivities) {
+    await tx.objectStore('academicActivities').put(act);
+  }
+  for (const evt of payload.data.calendarEvents) {
+    await tx.objectStore('calendarEvents').put(evt);
+  }
+  for (const link of payload.data.appLinks) {
+    await tx.objectStore('appLinks').put(link);
+  }
+
+  // Preserva o PIN local configurado no dispositivo atual durante importação
+  const nextPrefs: UserPreferences = {
+    assistantUrl: payload.data.userPreferences.assistantUrl || currentPrefs.assistantUrl,
+    academicPortalUrl: payload.data.userPreferences.academicPortalUrl || currentPrefs.academicPortalUrl,
+    privacyModeDefault:
+      mode === 'replace'
+        ? payload.data.userPreferences.privacyModeDefault
+        : currentPrefs.privacyModeDefault,
+    pinConfig: currentPrefs.pinConfig,
+  };
+  await tx.objectStore('userPreferences').put({ key: 'preferences', value: nextPrefs });
+
+  if (mode === 'replace') {
+    await tx.objectStore('notificationSettings').put({
+      key: 'settings',
+      value: payload.data.notificationSettings,
+    });
+  }
+
+  await tx.done;
+}
