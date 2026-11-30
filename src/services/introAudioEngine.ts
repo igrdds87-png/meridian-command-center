@@ -1,144 +1,200 @@
 /**
- * Assinatura Sonora Cinematográfica da MERIDIAN (5.0s) — 100% Web Audio API (Custo R$ 0,00).
+ * Assinatura Sonora Exclusiva MERIDIAN (5.0s) — 100% Web Audio API (Custo R$ 0,00).
  *
- * 3 Camadas sincronizadas com a decupagem de diretor:
- * 1. Camada Tátil (0.0s – 3.5s): engrenagens pesadas de cronômetro marítimo + zumbido elétrico de projetor IMAX.
- * 2. Camada Sub-Grave (1.5s – 4.0s): crescendo analógico + órgão de tubos (40Hz–60Hz) com compressor protetor.
- * 3. Corte Seco & Lock-in (4.0s – 5.0s): corte instantâneo em 4.0s + impacto metálico de comporta de cofre
- *    no vácuo + reverberação cristalina de ~0.6s.
+ * - 0.0s a 3.5s: Ambiência orgânica da Amazônia (fluxo suave de água do Rio Amazonas +
+ *   vento passando pela câmera com filtro low-pass fechando na subida + cantos distantes).
+ * - 3.5s a 5.0s (Marca sonora de 2 tempos exclusiva):
+ *   * Corte seco da ambiência em 3.48s.
+ *   * Tempo 1 (3.50s): Impacto sub-grave profundo e orgânico (madeira oca / tambor ressonante).
+ *   * Tempo 2 (3.80s): Toque metálico cristalino e grave de bronze (travamento de bússola)
+ *     com reverberação atmosférica limpa até o fade-out final em 5.0s.
  */
 
 export interface IntroAudioSession {
-  state: 'running' | 'suspended' | 'unsupported';
-  resumeAt: (elapsedSec: number) => Promise<boolean>;
+  unlockAndSync: (elapsedSec: number) => void;
   stop: () => void;
 }
 
-function createCrystalImpulse(ctx: AudioContext, durationSec = 0.72): AudioBuffer {
+function createNoiseBuffer(ctx: AudioContext, durationSec: number, pink = true): AudioBuffer {
   const sampleRate = ctx.sampleRate;
   const length = Math.floor(sampleRate * durationSec);
   const buffer = ctx.createBuffer(2, length, sampleRate);
+
   for (let ch = 0; ch < 2; ch += 1) {
-    const data = buffer.getChannelData(ch);
+    const out = buffer.getChannelData(ch);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+
     for (let i = 0; i < length; i += 1) {
-      const t = i / length;
-      // Decay exponencial cristalino com leve brilho de harmônicos altos
-      const env = Math.pow(1 - t, 3.1);
-      const shimmer = 0.7 + 0.3 * Math.sin(i * (ch === 0 ? 0.043 : 0.047));
-      data[i] = (Math.random() * 2 - 1) * env * shimmer;
+      const white = Math.random() * 2 - 1;
+      if (!pink) {
+        out[i] = white * 0.4;
+      } else {
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.969 * b2 + white * 0.153852;
+        b3 = 0.8665 * b3 + white * 0.3104856;
+        b4 = 0.55 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.016898;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.065;
+        b6 = white * 0.115926;
+      }
     }
   }
   return buffer;
 }
 
-function scheduleSoundscape(ctx: AudioContext, offsetSec: number): () => void {
+function createAtmosphericReverb(ctx: AudioContext, durationSec = 1.25): AudioBuffer {
+  const sampleRate = ctx.sampleRate;
+  const length = Math.floor(sampleRate * durationSec);
+  const buffer = ctx.createBuffer(2, length, sampleRate);
+
+  for (let ch = 0; ch < 2; ch += 1) {
+    const data = buffer.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < length; i += 1) {
+      const t = i / length;
+      const decay = Math.pow(1 - t, 2.75);
+      const raw = (Math.random() * 2 - 1) * decay;
+      lp = lp * 0.68 + raw * 0.32;
+      data[i] = lp;
+    }
+  }
+  return buffer;
+}
+
+function scheduleAmazonSoundscape(ctx: AudioContext, offsetSec: number): () => void {
   const now = ctx.currentTime;
   const startBase = now - Math.max(0, offsetSec);
 
-  // Master bus com DynamicsCompressor para pressão sonora rica sem distorcer alto-falantes
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.88, now);
+  master.gain.setValueAtTime(0.92, now);
+
+  // Fade-out limpo no fechamento em 5.0s
+  const fadeStart = startBase + 4.72;
+  const fadeEnd = startBase + 5.08;
+  if (fadeEnd > now) {
+    master.gain.setValueAtTime(0.92, Math.max(now, fadeStart));
+    master.gain.linearRampToValueAtTime(0.0001, Math.max(now + 0.05, fadeEnd));
+  }
 
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-14, now);
-  compressor.knee.setValueAtTime(12, now);
-  compressor.ratio.setValueAtTime(6, now);
+  compressor.threshold.setValueAtTime(-12, now);
+  compressor.knee.setValueAtTime(14, now);
+  compressor.ratio.setValueAtTime(5, now);
   compressor.attack.setValueAtTime(0.004, now);
-  compressor.release.setValueAtTime(0.18, now);
+  compressor.release.setValueAtTime(0.16, now);
 
   master.connect(compressor);
   compressor.connect(ctx.destination);
 
-  // Sub-bus para Camadas 1 e 2 (sofre o CORTE SECO em t = 4.00s)
-  const preCutBus = ctx.createGain();
-  const cutTime = startBase + 4.0;
-  preCutBus.gain.setValueAtTime(1.0, now);
-  if (cutTime > now) {
-    preCutBus.gain.setValueAtTime(1.0, Math.max(now, cutTime - 0.015));
-    preCutBus.gain.linearRampToValueAtTime(0.0001, cutTime + 0.008);
-  } else {
-    preCutBus.gain.setValueAtTime(0.0001, now);
-  }
-  preCutBus.connect(master);
-
   const stopCallbacks: Array<() => void> = [];
 
-  /* ==================== CAMADA 1: TÁTIL (0.0s – 3.5s) ==================== */
-  if (offsetSec < 3.85) {
-    // 1A. Zumbido elétrico de projetor IMAX ligando (118Hz + 236Hz filtrado)
-    const humOsc1 = ctx.createOscillator();
-    const humOsc2 = ctx.createOscillator();
-    const humFilter = ctx.createBiquadFilter();
-    const humGain = ctx.createGain();
+  /* ==================== 0.0s – 3.5s: AMBIÊNCIA AMAZÔNICA ==================== */
+  if (offsetSec < 3.45) {
+    const ambienceBus = ctx.createGain();
+    const cutAt = Math.max(now + 0.02, startBase + 3.47);
+    ambienceBus.gain.setValueAtTime(0.0001, Math.max(now, startBase));
+    ambienceBus.gain.linearRampToValueAtTime(1.0, Math.max(now + 0.05, startBase + 0.55));
+    ambienceBus.gain.setValueAtTime(1.0, Math.max(now + 0.06, startBase + 3.32));
+    // Corte seco antes do impacto em 3.5s
+    ambienceBus.gain.linearRampToValueAtTime(0.0001, cutAt);
+    ambienceBus.connect(master);
 
-    humOsc1.type = 'sawtooth';
-    humOsc2.type = 'triangle';
-    humOsc1.frequency.setValueAtTime(102, Math.max(now, startBase));
-    humOsc1.frequency.exponentialRampToValueAtTime(120, Math.max(now + 0.02, startBase + 1.3));
-    humOsc2.frequency.setValueAtTime(204, Math.max(now, startBase));
-    humOsc2.frequency.exponentialRampToValueAtTime(240.6, Math.max(now + 0.02, startBase + 1.3));
+    const noiseBuffer = createNoiseBuffer(ctx, 4.0, true);
 
-    humFilter.type = 'bandpass';
-    humFilter.frequency.setValueAtTime(190, now);
-    humFilter.Q.setValueAtTime(2.6, now);
+    // 1. Fluxo suave da água do Rio Amazonas (0.0s – 2.7s, reduzindo conforme o drone ganha altitude)
+    const riverSrc = ctx.createBufferSource();
+    riverSrc.buffer = noiseBuffer;
+    const riverFilter = ctx.createBiquadFilter();
+    riverFilter.type = 'bandpass';
+    riverFilter.frequency.setValueAtTime(620, Math.max(now, startBase));
+    riverFilter.frequency.linearRampToValueAtTime(420, Math.max(now + 0.05, startBase + 2.6));
+    riverFilter.Q.setValueAtTime(0.85, now);
 
-    humGain.gain.setValueAtTime(0.0001, Math.max(now, startBase));
-    humGain.gain.linearRampToValueAtTime(0.095, Math.max(now + 0.05, startBase + 0.85));
-    humGain.gain.setValueAtTime(0.095, Math.max(now + 0.06, startBase + 3.1));
-    humGain.gain.exponentialRampToValueAtTime(0.018, Math.max(now + 0.08, startBase + 3.95));
+    const riverGain = ctx.createGain();
+    riverGain.gain.setValueAtTime(0.32, Math.max(now, startBase));
+    riverGain.gain.setValueAtTime(0.32, Math.max(now + 0.05, startBase + 1.65));
+    riverGain.gain.exponentialRampToValueAtTime(0.03, Math.max(now + 0.1, startBase + 3.1));
 
-    humOsc1.connect(humFilter);
-    humOsc2.connect(humFilter);
-    humFilter.connect(humGain);
-    humGain.connect(preCutBus);
-
-    const humEnd = Math.max(now + 0.05, startBase + 4.02);
-    humOsc1.start(Math.max(now, startBase));
-    humOsc2.start(Math.max(now, startBase));
-    humOsc1.stop(humEnd);
-    humOsc2.stop(humEnd);
+    riverSrc.connect(riverFilter);
+    riverFilter.connect(riverGain);
+    riverGain.connect(ambienceBus);
+    riverSrc.start(Math.max(now, startBase));
+    riverSrc.stop(cutAt + 0.04);
     stopCallbacks.push(() => {
       try {
-        humOsc1.stop();
-        humOsc2.stop();
+        riverSrc.stop();
       } catch {
         // ignore
       }
     });
 
-    // 1B. Engrenagens pesadas de cronômetro marítimo antigo (pulsos mecânicos rítmicos)
-    const tickInterval = 0.25; // 4 batidas/seg estilo cronômetro de precisão pesado
-    for (let t = 0.08; t <= 3.55; t += tickInterval) {
-      const tickTime = startBase + t;
-      if (tickTime < now) continue;
+    // 2. Vento aéreo passando pela câmera (abre na subida 1.8s–2.6s e fecha low-pass até 3.47s)
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = noiseBuffer;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'lowpass';
+    windFilter.frequency.setValueAtTime(360, Math.max(now, startBase));
+    windFilter.frequency.exponentialRampToValueAtTime(
+      1150,
+      Math.max(now + 0.05, startBase + 2.35)
+    );
+    windFilter.frequency.exponentialRampToValueAtTime(
+      175,
+      Math.max(now + 0.08, startBase + 3.45)
+    );
+    windFilter.Q.setValueAtTime(1.4, now);
 
-      const isAccent = Math.round(t / tickInterval) % 2 === 0;
-      const tickOsc = ctx.createOscillator();
-      const tickFilter = ctx.createBiquadFilter();
-      const tickGain = ctx.createGain();
+    const windGain = ctx.createGain();
+    windGain.gain.setValueAtTime(0.14, Math.max(now, startBase));
+    windGain.gain.linearRampToValueAtTime(0.46, Math.max(now + 0.06, startBase + 2.45));
+    windGain.gain.linearRampToValueAtTime(0.18, cutAt);
 
-      tickOsc.type = 'square';
-      tickOsc.frequency.setValueAtTime(isAccent ? 1280 : 940, tickTime);
-      tickOsc.frequency.exponentialRampToValueAtTime(isAccent ? 280 : 210, tickTime + 0.036);
+    windSrc.connect(windFilter);
+    windFilter.connect(windGain);
+    windGain.connect(ambienceBus);
+    windSrc.start(Math.max(now, startBase));
+    windSrc.stop(cutAt + 0.04);
+    stopCallbacks.push(() => {
+      try {
+        windSrc.stop();
+      } catch {
+        // ignore
+      }
+    });
 
-      tickFilter.type = 'bandpass';
-      tickFilter.frequency.setValueAtTime(isAccent ? 1650 : 1200, tickTime);
-      tickFilter.Q.setValueAtTime(4.5, tickTime);
+    // 3. Cantos distantes de pássaros da floresta no entardecer (muito sutis entre 0.55s e 2.0s)
+    const birdCalls = [
+      { t: 0.62, f1: 2480, f2: 1960, dur: 0.16, gain: 0.022 },
+      { t: 0.84, f1: 2620, f2: 2120, dur: 0.14, gain: 0.018 },
+      { t: 1.55, f1: 2150, f2: 1740, dur: 0.19, gain: 0.015 },
+    ];
+    for (const call of birdCalls) {
+      const callTime = startBase + call.t;
+      if (callTime < now) continue;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(call.f1, callTime);
+      osc.frequency.exponentialRampToValueAtTime(call.f2, callTime + call.dur);
 
-      const peak = (isAccent ? 0.14 : 0.085) * (0.65 + (t / 3.5) * 0.45);
-      tickGain.gain.setValueAtTime(0.0001, tickTime);
-      tickGain.gain.linearRampToValueAtTime(peak, tickTime + 0.003);
-      tickGain.gain.exponentialRampToValueAtTime(0.0001, tickTime + 0.048);
+      g.gain.setValueAtTime(0.0001, callTime);
+      g.gain.linearRampToValueAtTime(call.gain, callTime + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, callTime + call.dur);
 
-      tickOsc.connect(tickFilter);
-      tickFilter.connect(tickGain);
-      tickGain.connect(preCutBus);
-
-      tickOsc.start(tickTime);
-      tickOsc.stop(tickTime + 0.055);
+      osc.connect(g);
+      g.connect(ambienceBus);
+      osc.start(callTime);
+      osc.stop(callTime + call.dur + 0.02);
       stopCallbacks.push(() => {
         try {
-          tickOsc.stop();
+          osc.stop();
         } catch {
           // ignore
         }
@@ -146,121 +202,64 @@ function scheduleSoundscape(ctx: AudioContext, offsetSec: number): () => void {
     }
   }
 
-  /* ==================== CAMADA 2: SUB-GRAVE & ÓRGÃO (1.5s – 4.0s) ==================== */
-  if (offsetSec < 3.98) {
-    const swellStart = Math.max(now, startBase + 1.35);
-    const swellPeak = Math.max(swellStart + 0.08, startBase + 3.96);
+  /* ==================== 3.5s – 5.0s: MARCA SONORA DE 2 TEMPOS ==================== */
+  const reverb = ctx.createConvolver();
+  reverb.buffer = createAtmosphericReverb(ctx, 1.35);
+  const reverbGain = ctx.createGain();
+  reverbGain.gain.setValueAtTime(0.42, now);
+  reverb.connect(reverbGain);
+  reverbGain.connect(master);
 
-    const subOsc = ctx.createOscillator(); // 48Hz sub-grave (faixa 40-60Hz)
-    const pipeFifth = ctx.createOscillator(); // 72Hz quinta de órgão de tubos
-    const pipeOctave = ctx.createOscillator(); // 96Hz corpo analógico quente
-    const pipeDetune = ctx.createOscillator(); // 96.6Hz largura analógica
+  // TEMPO 1 (3.50s): Impacto sub-grave orgânico de madeira oca / tambor ressonante
+  const beat1 = startBase + 3.5;
+  if (beat1 + 0.35 > now) {
+    const t1 = Math.max(now + 0.008, beat1);
 
-    subOsc.type = 'sine';
-    pipeFifth.type = 'sawtooth';
-    pipeOctave.type = 'sawtooth';
-    pipeDetune.type = 'triangle';
-
-    subOsc.frequency.setValueAtTime(44, swellStart);
-    subOsc.frequency.linearRampToValueAtTime(52, swellPeak);
-    pipeFifth.frequency.setValueAtTime(66, swellStart);
-    pipeFifth.frequency.linearRampToValueAtTime(78, swellPeak);
-    pipeOctave.frequency.setValueAtTime(88, swellStart);
-    pipeOctave.frequency.linearRampToValueAtTime(104, swellPeak);
-    pipeDetune.frequency.setValueAtTime(88.6, swellStart);
-    pipeDetune.frequency.linearRampToValueAtTime(104.7, swellPeak);
-
-    const organFilter = ctx.createBiquadFilter();
-    organFilter.type = 'lowpass';
-    organFilter.frequency.setValueAtTime(85, swellStart);
-    organFilter.frequency.exponentialRampToValueAtTime(420, swellPeak);
-    organFilter.Q.setValueAtTime(1.8, swellStart);
-
+    // Corpo sub-grave ressonante (68Hz -> 44Hz)
+    const subBody = ctx.createOscillator();
     const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.0001, swellStart);
-    subGain.gain.exponentialRampToValueAtTime(0.36, swellPeak);
+    subBody.type = 'sine';
+    subBody.frequency.setValueAtTime(72, t1);
+    subBody.frequency.exponentialRampToValueAtTime(44, t1 + 0.28);
 
-    const pipeGain = ctx.createGain();
-    pipeGain.gain.setValueAtTime(0.0001, swellStart);
-    pipeGain.gain.exponentialRampToValueAtTime(0.18, swellPeak);
+    subGain.gain.setValueAtTime(0.0001, t1);
+    subGain.gain.linearRampToValueAtTime(0.62, t1 + 0.008);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.52);
 
-    subOsc.connect(subGain);
-    subGain.connect(preCutBus);
+    subBody.connect(subGain);
+    subGain.connect(master);
+    subBody.start(t1);
+    subBody.stop(t1 + 0.56);
 
-    pipeFifth.connect(organFilter);
-    pipeOctave.connect(organFilter);
-    pipeDetune.connect(organFilter);
-    organFilter.connect(pipeGain);
-    pipeGain.connect(preCutBus);
+    // Ressonância de madeira oca (148Hz + 232Hz com filtro passa-banda quente)
+    const woodFreqs = [148, 232];
+    woodFreqs.forEach((freq, idx) => {
+      const wOsc = ctx.createOscillator();
+      const wFilter = ctx.createBiquadFilter();
+      const wGain = ctx.createGain();
 
-    const organStop = Math.max(swellPeak + 0.06, startBase + 4.03);
-    [subOsc, pipeFifth, pipeOctave, pipeDetune].forEach((o) => {
-      o.start(swellStart);
-      o.stop(organStop);
+      wOsc.type = 'triangle';
+      wOsc.frequency.setValueAtTime(freq, t1);
+      wOsc.frequency.exponentialRampToValueAtTime(freq * 0.84, t1 + 0.14);
+
+      wFilter.type = 'bandpass';
+      wFilter.frequency.setValueAtTime(freq * 1.1, t1);
+      wFilter.Q.setValueAtTime(3.2, t1);
+
+      wGain.gain.setValueAtTime(0.0001, t1);
+      wGain.gain.linearRampToValueAtTime(idx === 0 ? 0.34 : 0.18, t1 + 0.004);
+      wGain.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.22);
+
+      wOsc.connect(wFilter);
+      wFilter.connect(wGain);
+      wGain.connect(master);
+      wGain.connect(reverb);
+
+      wOsc.start(t1);
+      wOsc.stop(t1 + 0.26);
       stopCallbacks.push(() => {
         try {
-          o.stop();
-        } catch {
-          // ignore
-        }
-      });
-    });
-  }
-
-  /* ==================== CAMADA 3: CORTE SECO & LOCK-IN (4.0s – 5.0s) ==================== */
-  if (offsetSec < 4.8) {
-    const impactTime = Math.max(now + 0.01, startBase + 4.0);
-
-    // Reverberação cristalina de ~0.65s
-    const convolver = ctx.createConvolver();
-    convolver.buffer = createCrystalImpulse(ctx, 0.72);
-
-    const wetGain = ctx.createGain();
-    wetGain.gain.setValueAtTime(0.42, impactTime);
-    wetGain.gain.exponentialRampToValueAtTime(0.0001, impactTime + 0.92);
-
-    convolver.connect(wetGain);
-    wetGain.connect(master);
-
-    // 3A. Sub-impacto de comporta de cofre se fechando no vácuo (98Hz -> 28Hz)
-    const vaultSub = ctx.createOscillator();
-    const vaultGain = ctx.createGain();
-    vaultSub.type = 'sine';
-    vaultSub.frequency.setValueAtTime(98, impactTime);
-    vaultSub.frequency.exponentialRampToValueAtTime(28, impactTime + 0.34);
-
-    vaultGain.gain.setValueAtTime(0.0001, impactTime);
-    vaultGain.gain.linearRampToValueAtTime(0.56, impactTime + 0.006);
-    vaultGain.gain.exponentialRampToValueAtTime(0.0001, impactTime + 0.56);
-
-    vaultSub.connect(vaultGain);
-    vaultGain.connect(master);
-    vaultSub.start(impactTime);
-    vaultSub.stop(impactTime + 0.6);
-
-    // 3B. Impacto metálico inarmônico + cauda cristalina (meridiano travando)
-    const metalFreqs = [312, 688, 1245, 2490];
-    metalFreqs.forEach((freq, idx) => {
-      const mOsc = ctx.createOscillator();
-      const mGain = ctx.createGain();
-      mOsc.type = idx < 2 ? 'triangle' : 'sine';
-      mOsc.frequency.setValueAtTime(freq, impactTime);
-      mOsc.frequency.exponentialRampToValueAtTime(freq * 0.96, impactTime + 0.45);
-
-      const amp = idx === 0 ? 0.2 : idx === 1 ? 0.12 : 0.06;
-      mGain.gain.setValueAtTime(0.0001, impactTime);
-      mGain.gain.linearRampToValueAtTime(amp, impactTime + 0.004);
-      mGain.gain.exponentialRampToValueAtTime(0.0001, impactTime + (idx >= 2 ? 0.62 : 0.28));
-
-      mOsc.connect(mGain);
-      mGain.connect(master);
-      mGain.connect(convolver);
-
-      mOsc.start(impactTime);
-      mOsc.stop(impactTime + 0.68);
-      stopCallbacks.push(() => {
-        try {
-          mOsc.stop();
+          wOsc.stop();
         } catch {
           // ignore
         }
@@ -269,10 +268,51 @@ function scheduleSoundscape(ctx: AudioContext, offsetSec: number): () => void {
 
     stopCallbacks.push(() => {
       try {
-        vaultSub.stop();
+        subBody.stop();
       } catch {
         // ignore
       }
+    });
+  }
+
+  // TEMPO 2 (3.80s): Toque metálico cristalino e grave de bronze (travamento de bússola)
+  const beat2 = startBase + 3.8;
+  if (beat2 + 0.9 > now) {
+    const t2 = Math.max(now + 0.012, beat2);
+
+    // Parciais característicos de sino/bússola de bronze (fundamental grave + brilho cristalino)
+    const bronzePartials = [
+      { freq: 220, amp: 0.24, decay: 1.12, type: 'sine' as OscillatorType },
+      { freq: 440, amp: 0.16, decay: 0.98, type: 'triangle' as OscillatorType },
+      { freq: 659.25, amp: 0.11, decay: 0.85, type: 'sine' as OscillatorType },
+      { freq: 1174.66, amp: 0.075, decay: 0.72, type: 'sine' as OscillatorType },
+      { freq: 1760, amp: 0.045, decay: 0.58, type: 'sine' as OscillatorType },
+    ];
+
+    bronzePartials.forEach((p) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(p.freq, t2);
+      osc.frequency.exponentialRampToValueAtTime(p.freq * 0.996, t2 + p.decay);
+
+      gain.gain.setValueAtTime(0.0001, t2);
+      gain.gain.linearRampToValueAtTime(p.amp, t2 + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t2 + p.decay);
+
+      osc.connect(gain);
+      gain.connect(master);
+      gain.connect(reverb);
+
+      osc.start(t2);
+      osc.stop(t2 + p.decay + 0.05);
+      stopCallbacks.push(() => {
+        try {
+          osc.stop();
+        } catch {
+          // ignore
+        }
+      });
     });
   }
 
@@ -291,13 +331,13 @@ function scheduleSoundscape(ctx: AudioContext, offsetSec: number): () => void {
 export function startIntroAudioSession(initialOffsetSec = 0): IntroAudioSession {
   const AudioCtx =
     typeof window !== 'undefined'
-      ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      ? window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       : undefined;
 
   if (!AudioCtx) {
     return {
-      state: 'unsupported',
-      resumeAt: async () => false,
+      unlockAndSync: () => {},
       stop: () => {},
     };
   }
@@ -310,8 +350,7 @@ export function startIntroAudioSession(initialOffsetSec = 0): IntroAudioSession 
     ctx = new AudioCtx();
   } catch {
     return {
-      state: 'unsupported',
-      resumeAt: async () => false,
+      unlockAndSync: () => {},
       stop: () => {},
     };
   }
@@ -319,13 +358,12 @@ export function startIntroAudioSession(initialOffsetSec = 0): IntroAudioSession 
   const ensureScheduled = (offset: number) => {
     if (!ctx || scheduled) return;
     scheduled = true;
-    stopScheduled = scheduleSoundscape(ctx, offset);
+    stopScheduled = scheduleAmazonSoundscape(ctx, offset);
   };
 
   if (ctx.state === 'running') {
     ensureScheduled(initialOffsetSec);
   } else {
-    // Tenta retomar silenciosamente (funciona em PWAs instalados e após gesto prévio)
     void ctx
       .resume()
       .then(() => {
@@ -334,27 +372,21 @@ export function startIntroAudioSession(initialOffsetSec = 0): IntroAudioSession 
         }
       })
       .catch(() => {
-        // Autoplay bloqueado — usuário pode ativar via botão discreto
+        // Caso o navegador exija gesto prévio, unlockAndSync libera no primeiro toque/clique
       });
   }
 
   return {
-    get state() {
-      if (!ctx) return 'unsupported';
-      return ctx.state === 'running' ? 'running' : 'suspended';
-    },
-    async resumeAt(elapsedSec: number) {
-      if (!ctx) return false;
-      try {
-        await ctx.resume();
-        if (ctx.state === 'running') {
-          ensureScheduled(elapsedSec);
-          return true;
-        }
-      } catch {
-        // ignore
-      }
-      return false;
+    unlockAndSync(elapsedSec: number) {
+      if (!ctx || scheduled) return;
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx && ctx.state === 'running') {
+            ensureScheduled(elapsedSec);
+          }
+        })
+        .catch(() => {});
     },
     stop() {
       if (stopScheduled) {

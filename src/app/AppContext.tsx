@@ -258,6 +258,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const elapsedMin = lastActiveRaw > 0 ? (Date.now() - lastActiveRaw) / 60000 : Infinity;
           if (timeoutMin === 0 || elapsedMin >= timeoutMin) {
             setIsLocked(true);
+            setIntroActive(false);
           }
         }
       } else if (!opts?.skipCloudPush) {
@@ -366,7 +367,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignora
     }
     setIsLocked(false);
-  }, []);
+    // Dispara a abertura imediatamente na interação de desbloqueio (áudio 100% liberado)
+    if (introEnabled) {
+      setIntroRunId((n) => n + 1);
+      setIntroActive(true);
+    }
+  }, [introEnabled]);
 
   // Monitoramento de inatividade (padrão 10 minutos) + sincronização ao retornar
   useEffect(() => {

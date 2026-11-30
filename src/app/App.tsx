@@ -11,11 +11,11 @@ import { RemindersPage } from '../modules/reminders/RemindersPage';
 import { SettingsPage } from '../modules/settings/SettingsPage';
 
 function AppRoutes() {
-  const { ready, introActive, introRunId, finishIntro } = useApp();
+  const { ready, isLocked, introActive, introRunId, finishIntro } = useApp();
 
   return (
     <>
-      {introActive && <MeridianIntroSplash key={introRunId} onFinish={finishIntro} />}
+      {introActive && !isLocked && <MeridianIntroSplash key={introRunId} onFinish={finishIntro} />}
 
       {!ready ? (
         <div

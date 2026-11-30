@@ -797,7 +797,7 @@ export function SettingsPage() {
               <h2 style={{ margin: 0, fontSize: '1rem' }}>Abertura Cinematográfica (5s)</h2>
             </div>
             <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Identidade visual 70mm com trilha em 3 camadas via Web Audio API (100% offline).
+              Abertura aérea amazônica (5s) com assinatura sonora de 2 tempos e suporte a vídeo MP4 em tela cheia.
             </p>
           </div>
 
