@@ -1664,7 +1664,7 @@
   inset: -8%;
   width: 116%;
   height: 116%;
-  filter: blur(38px) saturate(1.15) brightness(0.62);
+  filter: blur(28px) saturate(1.2) brightness(0.7);
   opacity: 0;
   transition: opacity 260ms ease;
   pointer-events: none;
@@ -1672,16 +1672,6 @@
 
 .meridian-intro-bg.ready {
   opacity: 1;
-}
-
-.meridian-intro-clip {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  transform: translateZ(0);
 }
 
 .meridian-intro-video {
@@ -1692,13 +1682,18 @@
   height: 100%;
   max-width: none;
   max-height: none;
-  object-fit: fill;
+  object-fit: cover;
   display: block;
   opacity: 0;
   transform: translateZ(0);
   backface-visibility: hidden;
-  filter: contrast(1.04) saturate(1.06);
   transition: opacity 180ms ease;
+}
+
+/* Celular em pé: bordas superior/inferior dissolvidas no fundo desfocado (sem linhas ou barras) */
+.meridian-intro-video.portrait {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
 }
 
 .meridian-intro-video.ready {

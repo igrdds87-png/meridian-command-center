@@ -12,107 +12,39 @@ const FADE_DURATION_MS = 500;
 
 let sharedVideoEl: HTMLVideoElement | null = null;
 
-/** Retângulo útil do vídeo (frações 0–1), descontando a moldura preta arredondada embutida no arquivo. */
-interface CropRect {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-
+/**
+ * Layout do player. O arquivo intro.mp4 já é Full HD 1920×1080 sem moldura.
+ * - Computador / paisagem: preenche a tela inteira (cover).
+ * - Celular em pé: vídeo grande ocupando a altura útil, mantendo a logo MERIDIAN inteira,
+ *   com bordas suavizadas sobre um fundo desfocado do próprio vídeo (sem barras pretas).
+ */
 interface FrameLayout {
-  mode: 'cover' | 'contain';
-  clip: { left: number; top: number; width: number; height: number };
+  mode: 'cover' | 'portrait';
   video: { left: number; top: number; width: number; height: number };
 }
 
-const DEFAULT_CROP: CropRect = { x0: 0.03, y0: 0.08, x1: 0.97, y1: 0.92 };
-const MAX_BORDER_FRACTION = 0.16;
-/** Margem extra para esconder os cantos arredondados da moldura */
-const CORNER_SAFETY = 0.014;
+/** Fração mínima da largura do vídeo que precisa ficar visível no celular (a logo ocupa ~41% central). */
+const PORTRAIT_MIN_VISIBLE = 0.46;
 
-/**
- * Analisa o primeiro quadro e mede automaticamente as faixas pretas (moldura) embutidas no arquivo.
- */
-function detectBakedFrame(vid: HTMLVideoElement): CropRect {
-  try {
-    const W = 320;
-    const H = Math.max(1, Math.round((W * vid.videoHeight) / vid.videoWidth));
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return DEFAULT_CROP;
-    ctx.drawImage(vid, 0, 0, W, H);
-    const data = ctx.getImageData(0, 0, W, H).data;
-    const lum = (x: number, y: number) => {
-      const i = (y * W + x) * 4;
-      return 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-    };
-    const THRESH = 16;
-    const rowAvg = (y: number) => {
-      let s = 0;
-      let n = 0;
-      for (let x = Math.floor(W * 0.2); x < Math.ceil(W * 0.8); x += 2) {
-        s += lum(x, y);
-        n++;
-      }
-      return s / n;
-    };
-    const colAvg = (x: number) => {
-      let s = 0;
-      let n = 0;
-      for (let y = Math.floor(H * 0.2); y < Math.ceil(H * 0.8); y += 2) {
-        s += lum(x, y);
-        n++;
-      }
-      return s / n;
-    };
-    const maxRows = Math.floor(H * MAX_BORDER_FRACTION);
-    const maxCols = Math.floor(W * MAX_BORDER_FRACTION);
-    let top = 0;
-    while (top < maxRows && rowAvg(top) < THRESH) top++;
-    let bottom = 0;
-    while (bottom < maxRows && rowAvg(H - 1 - bottom) < THRESH) bottom++;
-    let left = 0;
-    while (left < maxCols && colAvg(left) < THRESH) left++;
-    let right = 0;
-    while (right < maxCols && colAvg(W - 1 - right) < THRESH) right++;
-
-    const hasFrame = top + bottom + left + right > 0;
-    if (!hasFrame) return { x0: 0, y0: 0, x1: 1, y1: 1 };
-    const safeX = CORNER_SAFETY;
-    const safeY = CORNER_SAFETY * (W / H);
-    return {
-      x0: Math.min(MAX_BORDER_FRACTION, left / W + safeX),
-      y0: Math.min(MAX_BORDER_FRACTION, top / H + safeY),
-      x1: Math.max(1 - MAX_BORDER_FRACTION, 1 - right / W - safeX),
-      y1: Math.max(1 - MAX_BORDER_FRACTION, 1 - bottom / H - safeY),
-    };
-  } catch {
-    return DEFAULT_CROP;
-  }
-}
-
-/**
- * Desktop/paisagem: preenche a tela inteira (cover) sem moldura.
- * Celular em pé: mostra o quadro inteiro na largura (contain) sem cortar a logo, com fundo desfocado.
- */
-function computeFrameLayout(vw: number, vh: number, crop: CropRect): FrameLayout {
+function computeFrameLayout(vw: number, vh: number): FrameLayout {
   const W = window.innerWidth;
   const H = window.innerHeight;
-  const cw = (crop.x1 - crop.x0) * vw;
-  const ch = (crop.y1 - crop.y0) * vh;
-  const contentAspect = cw / ch;
-  const viewportAspect = W / H;
-  const mode: FrameLayout['mode'] = viewportAspect >= contentAspect * 0.72 ? 'cover' : 'contain';
-  const s = mode === 'cover' ? Math.max(W / cw, H / ch) : Math.min(W / cw, H / ch);
-  const clipW = cw * s;
-  const clipH = ch * s;
+  const coverScale = Math.max(W / vw, H / vh);
+  const visibleFraction = W / (vw * coverScale);
+  if (visibleFraction >= PORTRAIT_MIN_VISIBLE) {
+    const width = vw * coverScale;
+    const height = vh * coverScale;
+    return {
+      mode: 'cover',
+      video: { left: (W - width) / 2, top: (H - height) / 2, width, height },
+    };
+  }
+  const s = W / (vw * PORTRAIT_MIN_VISIBLE);
+  const width = vw * s;
+  const height = vh * s;
   return {
-    mode,
-    clip: { left: (W - clipW) / 2, top: (H - clipH) / 2, width: clipW, height: clipH },
-    video: { left: -crop.x0 * vw * s, top: -crop.y0 * vh * s, width: vw * s, height: vh * s },
+    mode: 'portrait',
+    video: { left: (W - width) / 2, top: (H - height) / 2, width, height },
   };
 }
 
@@ -172,29 +104,24 @@ export function MeridianIntroSplash({
     setAwaitingGesture(val);
   }, []);
 
-  const videoSrc = `${import.meta.env.BASE_URL}intro.mp4`;
+  const videoSrc = `${import.meta.env.BASE_URL}intro.mp4?v=fhd1080`;
 
   const setVideoNode = useCallback((node: HTMLVideoElement | null) => {
     videoRef.current = node;
     sharedVideoEl = node;
   }, []);
 
-  // ---- Remoção da moldura preta arredondada embutida no arquivo + enquadramento responsivo ----
-  const cropRef = useRef<CropRect>(DEFAULT_CROP);
+  // ---- Enquadramento responsivo (Full HD em tela cheia no PC, vídeo grande + fundo desfocado no celular) ----
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [layout, setLayout] = useState<FrameLayout | null>(null);
 
   const recomputeLayout = useCallback(() => {
     const vid = videoRef.current;
     if (!vid || !vid.videoWidth || !vid.videoHeight) return;
-    setLayout(computeFrameLayout(vid.videoWidth, vid.videoHeight, cropRef.current));
+    setLayout(computeFrameLayout(vid.videoWidth, vid.videoHeight));
   }, []);
 
   const handleLoadedData = useCallback(() => {
-    const vid = videoRef.current;
-    if (vid) {
-      cropRef.current = detectBakedFrame(vid);
-    }
     recomputeLayout();
     setVideoVisible(true);
   }, [recomputeLayout]);
@@ -211,9 +138,9 @@ export function MeridianIntroSplash({
     };
   }, [recomputeLayout]);
 
-  // Fundo desfocado (somente no modo retrato/contain) para preencher a tela sem cortar o vídeo
+  // Fundo desfocado (somente no celular em pé) preenchendo acima/abaixo do vídeo, sem barras pretas
   useEffect(() => {
-    if (!active || !layout || layout.mode !== 'contain') return;
+    if (!active || !layout || layout.mode !== 'portrait') return;
     const canvas = bgCanvasRef.current;
     const vid = videoRef.current;
     if (!canvas || !vid) return;
@@ -222,13 +149,12 @@ export function MeridianIntroSplash({
     let raf = 0;
     const draw = () => {
       if (vid.readyState >= 2 && vid.videoWidth) {
-        const c = cropRef.current;
-        const sx = c.x0 * vid.videoWidth;
-        const sy = c.y0 * vid.videoHeight;
-        const sw = (c.x1 - c.x0) * vid.videoWidth;
-        const sh = (c.y1 - c.y0) * vid.videoHeight;
+        const screenAspect = window.innerWidth / window.innerHeight;
+        const sh = vid.videoHeight;
+        const sw = Math.min(vid.videoWidth, sh * screenAspect);
+        const sx = (vid.videoWidth - sw) / 2;
         try {
-          ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+          ctx.drawImage(vid, sx, 0, sw, sh, 0, 0, canvas.width, canvas.height);
         } catch {
           // ignore
         }
@@ -393,27 +319,16 @@ export function MeridianIntroSplash({
     >
       <canvas
         ref={bgCanvasRef}
-        className={`meridian-intro-bg ${layout?.mode === 'contain' && videoVisible ? 'ready' : ''}`}
-        width={64}
-        height={36}
+        className={`meridian-intro-bg ${layout?.mode === 'portrait' && videoVisible ? 'ready' : ''}`}
+        width={36}
+        height={72}
         aria-hidden="true"
       />
-      <div
-        className="meridian-intro-clip"
-        style={
-          layout
-            ? {
-                left: layout.clip.left,
-                top: layout.clip.top,
-                width: layout.clip.width,
-                height: layout.clip.height,
-              }
-            : undefined
-        }
-      >
       <video
         ref={setVideoNode}
-        className={`meridian-intro-video ${videoVisible && layout ? 'ready' : ''}`}
+        className={`meridian-intro-video ${layout?.mode === 'portrait' ? 'portrait' : ''} ${
+          videoVisible && layout ? 'ready' : ''
+        }`}
         style={
           layout
             ? {
@@ -441,7 +356,6 @@ export function MeridianIntroSplash({
           if (active) beginFadeAndExit();
         }}
       />
-      </div>
 
       {active && awaitingGesture && (
         <div className="meridian-intro-entry-prompt">
