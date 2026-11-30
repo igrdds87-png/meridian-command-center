@@ -96,12 +96,10 @@ export function MeridianIntroSplash({
 
   const [fadingOut, setFadingOut] = useState(false);
   const [videoVisible, setVideoVisible] = useState(false);
-  const [awaitingGesture, setAwaitingGesture] = useState(false);
   const awaitingGestureRef = useRef(false);
 
   const setAwaiting = useCallback((val: boolean) => {
     awaitingGestureRef.current = val;
-    setAwaitingGesture(val);
   }, []);
 
   const videoSrc = `${import.meta.env.BASE_URL}intro.mp4?v=fhd1080`;
@@ -185,28 +183,6 @@ export function MeridianIntroSplash({
     }, FADE_DURATION_MS);
   }, [onFinish]);
 
-  const handleTapToStartWithSound = useCallback(() => {
-    const vid = videoRef.current;
-    if (!vid) return;
-    setAwaiting(false);
-    try {
-      vid.currentTime = 0;
-    } catch {
-      // ignore
-    }
-    vid.muted = false;
-    vid.volume = 1;
-    void vid
-      .play()
-      .then(() => {
-        startedPlayingRef.current = true;
-        setVideoVisible(true);
-      })
-      .catch(() => {
-        beginFadeAndExit();
-      });
-  }, [beginFadeAndExit, setAwaiting]);
-
   useEffect(() => {
     if (!active) {
       fadingRef.current = false;
@@ -257,27 +233,43 @@ export function MeridianIntroSplash({
             setVideoVisible(true);
           })
           .catch(() => {
-            // Navegador bloqueou autoplay com som na abertura direta sem clique prévio:
-            // pausa limpo no primeiro frame em tela cheia aguardando 1 toque para tocar com 100% de áudio
-            setAwaiting(true);
-            setVideoVisible(true);
+            // Navegador bloqueou autoplay com som: começa direto (sem pedir toque),
+            // em modo silencioso, e libera o som no primeiro toque/tecla em qualquer lugar.
+            vid.muted = true;
+            void vid
+              .play()
+              .then(() => {
+                startedPlayingRef.current = true;
+                setVideoVisible(true);
+              })
+              .catch(() => {
+                beginFadeAndExit();
+              });
           });
       }
     }
 
+    const unmuteOnInteraction = () => {
+      const v = videoRef.current;
+      if (v && v.muted) {
+        v.muted = false;
+        v.volume = 1;
+      }
+    };
+    window.addEventListener('pointerdown', unmuteOnInteraction);
+    window.addEventListener('touchstart', unmuteOnInteraction);
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         beginFadeAndExit();
-      } else if (awaitingGestureRef.current && (e.key === 'Enter' || e.key === ' ')) {
-        e.preventDefault();
-        handleTapToStartWithSound();
+      } else {
+        unmuteOnInteraction();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
 
-    // Segurança: só encerra por timeout se não estiver aguardando o toque inicial do usuário
     const loadSafetyTimer = window.setTimeout(() => {
-      if (!startedPlayingRef.current && !awaitingGestureRef.current && !fadingRef.current) {
+      if (!startedPlayingRef.current && !fadingRef.current) {
         if (videoRef.current && videoRef.current.readyState < 2) {
           beginFadeAndExit();
         }
@@ -294,8 +286,10 @@ export function MeridianIntroSplash({
       window.clearTimeout(loadSafetyTimer);
       window.clearTimeout(maxPlaybackTimer);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('pointerdown', unmuteOnInteraction);
+      window.removeEventListener('touchstart', unmuteOnInteraction);
     };
-  }, [active, runId, beginFadeAndExit, setAwaiting, handleTapToStartWithSound]);
+  }, [active, runId, beginFadeAndExit, setAwaiting]);
 
   useEffect(() => {
     return () => {
@@ -315,7 +309,6 @@ export function MeridianIntroSplash({
       }`}
       aria-hidden={!active}
       role="presentation"
-      onClick={awaitingGesture ? handleTapToStartWithSound : undefined}
     >
       <canvas
         ref={bgCanvasRef}
@@ -356,12 +349,6 @@ export function MeridianIntroSplash({
           if (active) beginFadeAndExit();
         }}
       />
-
-      {active && awaitingGesture && (
-        <div className="meridian-intro-entry-prompt">
-          <span className="meridian-intro-entry-pill">Toque para entrar</span>
-        </div>
-      )}
 
       {active && (
         <button
