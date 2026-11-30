@@ -324,21 +324,37 @@ async function verifyGithubToken(token: string): Promise<string> {
   return json.login;
 }
 
-async function findGistByFilename(token: string, filename: string): Promise<string | null> {
+async function findAllGistsByFilename(token: string, filename: string): Promise<string[]> {
+  const matches: Array<{ id: string; updatedAt: number }> = [];
   for (let page = 1; page <= 3; page += 1) {
     const res = await githubFetch(`${GITHUB_API}/gists?per_page=100&page=${page}`, token);
     if (!res.ok) break;
     const gists = (await res.json()) as Array<{
       id: string;
+      updated_at?: string;
       files?: Record<string, unknown>;
     }>;
-    const match = gists.find(
-      (g) => g.files && Object.prototype.hasOwnProperty.call(g.files, filename)
-    );
-    if (match) return match.id;
+    for (const g of gists) {
+      if (g.files && Object.prototype.hasOwnProperty.call(g.files, filename)) {
+        matches.push({ id: g.id, updatedAt: Date.parse(g.updated_at || '') || 0 });
+      }
+    }
     if (gists.length < 100) break;
   }
-  return null;
+  matches.sort((a, b) => b.updatedAt - a.updatedAt);
+  return matches.map((m) => m.id);
+}
+
+async function findGistByFilename(token: string, filename: string): Promise<string | null> {
+  const all = await findAllGistsByFilename(token, filename);
+  return all[0] || null;
+}
+
+class GistNotFoundError extends Error {
+  constructor() {
+    super('Gist não encontrado no GitHub.');
+    this.name = 'GistNotFoundError';
+  }
 }
 
 async function readGistFileText(
@@ -347,6 +363,9 @@ async function readGistFileText(
   token: string
 ): Promise<{ content: string; updatedAt: string }> {
   const res = await githubFetch(`${GITHUB_API}/gists/${gistId}`, token);
+  if (res.status === 404) {
+    throw new GistNotFoundError();
+  }
   if (!res.ok) {
     throw new Error('Não foi possível ler o Gist privado na nuvem.');
   }
@@ -541,13 +560,19 @@ async function createUnifiedGist(
 
 /**
  * Conecta a Meridian (PC ou celular) usando apenas o GitHub Personal Access Token (escopo gist).
- * - Localiza automaticamente o Gist privado unificado, se já existir, ou cria um novo.
- * - Protege contra sobrescrita vazia e verifica se há um Gist do financeiro antigo disponível para migração.
+ * - Se existir Gist compatível com a chave atual, sincroniza/mescla normalmente.
+ * - Se não existir Gist ou se algum Gist antigo tiver sido cifrado com outra chave (ou startFresh=true),
+ *   NÃO trava com erro de descriptografia: cria automaticamente um novo Gist privado dedicado
+ *   cifrado em AES-256-GCM com a chave atual e envia os dados locais imediatamente.
  */
-export async function connectCloudSync(rawToken: string): Promise<{
+export async function connectCloudSync(
+  rawToken: string,
+  options?: { startFresh?: boolean }
+): Promise<{
   username: string;
-  action: 'pulled' | 'merged' | 'created' | 'pushed';
+  action: 'pulled' | 'merged' | 'created' | 'pushed' | 'created_fresh';
   hasLegacyFinanceGist: boolean;
+  replacedIncompatibleGist: boolean;
 }> {
   const token = rawToken.trim();
   if (!token) {
@@ -555,18 +580,37 @@ export async function connectCloudSync(rawToken: string): Promise<{
   }
 
   const username = await verifyGithubToken(token);
-  const [existingGistId, legacyFinanceGistId, localPayload, encToken] = await Promise.all([
-    findGistByFilename(token, SYNC_GIST_FILENAME),
+  const [candidateGistIds, legacyFinanceGistId, localPayload, encToken] = await Promise.all([
+    options?.startFresh
+      ? Promise.resolve<string[]>([])
+      : findAllGistsByFilename(token, SYNC_GIST_FILENAME),
     findGistByFilename(token, LEGACY_FINANCE_GIST_FILENAME),
     buildBackupPayload(),
     encryptLocalToken(token),
   ]);
 
-  if (existingGistId) {
-    const { payload: remotePayload, remoteUpdatedAt, wasEncrypted } = await pullUnifiedGist(
-      existingGistId,
-      token
-    );
+  let compatibleGistId: string | null = null;
+  let compatibleRemote: {
+    payload: MeridianBackupPayload;
+    remoteUpdatedAt: string;
+    wasEncrypted: boolean;
+  } | null = null;
+  let sawIncompatibleGist = false;
+
+  for (const candidateId of candidateGistIds) {
+    try {
+      const pulled = await pullUnifiedGist(candidateId, token);
+      compatibleGistId = candidateId;
+      compatibleRemote = pulled;
+      break;
+    } catch {
+      // Gist antigo cifrado com outro token/formato — ignora sem travar e tenta o próximo
+      sawIncompatibleGist = true;
+    }
+  }
+
+  if (compatibleGistId && compatibleRemote) {
+    const { payload: remotePayload, remoteUpdatedAt, wasEncrypted } = compatibleRemote;
     const localHas = hasMeaningfulData(localPayload);
     const remoteHas = hasMeaningfulData(remotePayload);
 
@@ -577,25 +621,25 @@ export async function connectCloudSync(rawToken: string): Promise<{
       await applyImportedBackup(remotePayload, 'replace');
       action = 'pulled';
       if (!wasEncrypted) {
-        finalRemoteUpdatedAt = await pushUnifiedGist(existingGistId, token, remotePayload);
+        finalRemoteUpdatedAt = await pushUnifiedGist(compatibleGistId, token, remotePayload);
       }
     } else if (!remoteHas && localHas) {
-      finalRemoteUpdatedAt = await pushUnifiedGist(existingGistId, token, localPayload);
+      finalRemoteUpdatedAt = await pushUnifiedGist(compatibleGistId, token, localPayload);
       action = 'pushed';
     } else if (remoteHas && localHas) {
       const merged = mergeMeridianPayloads(localPayload, remotePayload);
       await applyImportedBackup(merged, 'replace');
-      finalRemoteUpdatedAt = await pushUnifiedGist(existingGistId, token, merged);
+      finalRemoteUpdatedAt = await pushUnifiedGist(compatibleGistId, token, merged);
       action = 'merged';
     } else {
-      finalRemoteUpdatedAt = await pushUnifiedGist(existingGistId, token, localPayload);
+      finalRemoteUpdatedAt = await pushUnifiedGist(compatibleGistId, token, localPayload);
       action = 'pushed';
     }
 
     saveCloudSyncMeta({
       connected: true,
       username,
-      gistId: existingGistId,
+      gistId: compatibleGistId,
       lastSyncedAt: new Date().toISOString(),
       lastRemoteUpdatedAt: finalRemoteUpdatedAt,
       encToken,
@@ -606,9 +650,11 @@ export async function connectCloudSync(rawToken: string): Promise<{
       username,
       action,
       hasLegacyFinanceGist: Boolean(legacyFinanceGistId),
+      replacedIncompatibleGist: false,
     };
   }
 
+  // Nenhum Gist compatível encontrado (ou usuário pediu nuvem limpa): cria novo Gist cifrado imediatamente
   const created = await createUnifiedGist(token, localPayload);
   saveCloudSyncMeta({
     connected: true,
@@ -622,13 +668,15 @@ export async function connectCloudSync(rawToken: string): Promise<{
 
   return {
     username,
-    action: 'created',
+    action: sawIncompatibleGist || options?.startFresh ? 'created_fresh' : 'created',
     hasLegacyFinanceGist: Boolean(legacyFinanceGistId),
+    replacedIncompatibleGist: sawIncompatibleGist,
   };
 }
 
 /**
- * Envia imediatamente as alterações locais cifradas para a nuvem (com merge prévio se outro aparelho alterou).
+ * Envia imediatamente as alterações locais cifradas para a nuvem.
+ * Se o Gist conectado tiver sido excluído no GitHub (404), recria automaticamente um novo Gist cifrado.
  */
 export async function pushEncryptedSyncNow(): Promise<{ syncedAt: string; updatedLocally: boolean }> {
   const meta = loadCloudSyncMeta();
@@ -638,7 +686,29 @@ export async function pushEncryptedSyncNow(): Promise<{ syncedAt: string; update
 
   const token = await decryptLocalToken(meta.encToken);
   const localPayload = await buildBackupPayload();
-  const remote = await pullUnifiedGist(meta.gistId, token);
+
+  let remote: {
+    payload: MeridianBackupPayload;
+    remoteUpdatedAt: string;
+    wasEncrypted: boolean;
+  } | null = null;
+
+  try {
+    remote = await pullUnifiedGist(meta.gistId, token);
+  } catch (err) {
+    if (err instanceof GistNotFoundError) {
+      const recreated = await createUnifiedGist(token, localPayload);
+      const syncedAt = new Date().toISOString();
+      saveCloudSyncMeta({
+        ...meta,
+        gistId: recreated.gistId,
+        lastSyncedAt: syncedAt,
+        lastRemoteUpdatedAt: recreated.remoteUpdatedAt,
+      });
+      return { syncedAt, updatedLocally: false };
+    }
+    throw err;
+  }
 
   const localHas = hasMeaningfulData(localPayload);
   const remoteHas = hasMeaningfulData(remote.payload);
@@ -680,6 +750,7 @@ export async function pushEncryptedSyncNow(): Promise<{ syncedAt: string; update
 
 /**
  * Sincronização bidirecional inteligente (chamada ao abrir, focar, retornar à aba, a cada 30s ou manualmente).
+ * Se o Gist remoto tiver sido apagado no GitHub (404), recria automaticamente um novo Gist cifrado.
  */
 export async function syncWithCloudNow(): Promise<{ updatedLocally: boolean; syncedAt: string }> {
   const meta = loadCloudSyncMeta();
@@ -689,7 +760,29 @@ export async function syncWithCloudNow(): Promise<{ updatedLocally: boolean; syn
 
   const token = await decryptLocalToken(meta.encToken);
   const localPayload = await buildBackupPayload();
-  const remote = await pullUnifiedGist(meta.gistId, token);
+
+  let remote: {
+    payload: MeridianBackupPayload;
+    remoteUpdatedAt: string;
+    wasEncrypted: boolean;
+  };
+
+  try {
+    remote = await pullUnifiedGist(meta.gistId, token);
+  } catch (err) {
+    if (err instanceof GistNotFoundError) {
+      const recreated = await createUnifiedGist(token, localPayload);
+      const syncedAt = new Date().toISOString();
+      saveCloudSyncMeta({
+        ...meta,
+        gistId: recreated.gistId,
+        lastSyncedAt: syncedAt,
+        lastRemoteUpdatedAt: recreated.remoteUpdatedAt,
+      });
+      return { updatedLocally: false, syncedAt };
+    }
+    throw err;
+  }
 
   const localHas = hasMeaningfulData(localPayload);
   const remoteHas = hasMeaningfulData(remote.payload);

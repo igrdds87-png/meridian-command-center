@@ -175,6 +175,7 @@ export function FinancePage() {
 
   // Migração direta do Financeiro Antigo dentro da aba Finanças
   const [migrateOpen, setMigrateOpen] = useState(false);
+  const [migrateMode, setMigrateMode] = useState<'replace' | 'merge'>('replace');
   const [migrateToken, setMigrateToken] = useState('');
   const [migrating, setMigrating] = useState(false);
   const [migrateError, setMigrateError] = useState('');
@@ -463,11 +464,16 @@ export function FinancePage() {
     setMigrateError('');
     setMigrating(true);
     try {
-      const res = await importLegacyFinanceJsonFile(file, 'merge');
+      const res = await importLegacyFinanceJsonFile(file, migrateMode);
       setMigrateOpen(false);
       await refreshData();
+      if (res.referenceMonth) {
+        setCurrentMonth(res.referenceMonth);
+      }
       showToast(
-        `Backup importado: ${res.expensesCount} lançamentos e ${res.statusesCount} status restaurados.`,
+        `Carga financeira concluída: ${res.expensesCount} lançamentos carregados${
+          res.referenceMonth ? ` (${formatShortMonthLabel(res.referenceMonth)})` : ''
+        }.`,
         'success'
       );
     } catch (err) {
@@ -1188,7 +1194,23 @@ export function FinancePage() {
             </button>
           </form>
 
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="fin-segment">
+              <button
+                type="button"
+                className={`fin-segment-btn ${migrateMode === 'replace' ? 'active' : ''}`}
+                onClick={() => setMigrateMode('replace')}
+              >
+                Substituir lançamentos atuais
+              </button>
+              <button
+                type="button"
+                className={`fin-segment-btn ${migrateMode === 'merge' ? 'active' : ''}`}
+                onClick={() => setMigrateMode('merge')}
+              >
+                Mesclar com atuais
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-secondary"
@@ -1197,7 +1219,7 @@ export function FinancePage() {
               onClick={() => legacyFileInputRef.current?.click()}
             >
               <Upload size={15} />
-              <span>Importar arquivo .json exportado do app antigo</span>
+              <span>Importar arquivo .json de lançamentos</span>
             </button>
             <input
               ref={legacyFileInputRef}

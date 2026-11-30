@@ -731,7 +731,7 @@ export async function applyLegacyFinanceData(
 export async function importLegacyFinanceJsonFile(
   file: File,
   mode: 'merge' | 'replace' = 'merge'
-): Promise<{ expensesCount: number; statusesCount: number }> {
+): Promise<{ expensesCount: number; statusesCount: number; referenceMonth: string | null }> {
   if (file.size > MAX_BACKUP_SIZE_BYTES) {
     throw new Error('Arquivo excede o limite de segurança de 5 MB.');
   }
@@ -745,11 +745,16 @@ export async function importLegacyFinanceJsonFile(
 
   const clean = stripDangerousKeys(parsed) as Record<string, unknown>;
   if (!clean || !Array.isArray(clean.expenses)) {
-    throw new Error('Arquivo incompatível. Selecione um JSON exportado pelo aplicativo financeiro antigo.');
+    throw new Error('Arquivo incompatível. Selecione um JSON financeiro válido.');
   }
 
   const sanitized = sanitizeFinanceData(clean);
-  return applyLegacyFinanceData(sanitized, mode);
+  const res = await applyLegacyFinanceData(sanitized, mode);
+  const referenceMonth =
+    (typeof clean.referenceMonth === 'string' && /^\d{4}-\d{2}$/.test(clean.referenceMonth)
+      ? clean.referenceMonth
+      : sanitized.expenses[0]?.mesInicio) || null;
+  return { ...res, referenceMonth };
 }
 
 /**

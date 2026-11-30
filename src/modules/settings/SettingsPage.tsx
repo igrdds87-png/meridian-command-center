@@ -112,6 +112,7 @@ export function SettingsPage() {
   // Importação Segura
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const legacyFinanceFileRef = useRef<HTMLInputElement | null>(null);
+  const [legacyImportMode, setLegacyImportMode] = useState<'merge' | 'replace'>('replace');
   const [legacyGistToken, setLegacyGistToken] = useState('');
   const [legacyImporting, setLegacyImporting] = useState(false);
   const [legacyError, setLegacyError] = useState('');
@@ -139,21 +140,22 @@ export function SettingsPage() {
   }, [data.userPreferences]);
 
   /* ==================== NUVEM UNIFICADA (1 TOKEN) ==================== */
-  const handleConnectCloud = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runConnectCloud = async (startFresh: boolean) => {
     setCloudError('');
     setCloudConnecting(true);
     try {
-      const res = await connectCloudSync(ghToken);
+      const res = await connectCloudSync(ghToken, { startFresh });
       setGhToken('');
       refreshCloudMeta();
       await refreshData({ skipCloudPush: true });
       const actionMsg =
-        res.action === 'pulled'
-          ? `Nuvem conectada (@${res.username}) e dados restaurados.`
-          : res.action === 'merged'
-            ? `Nuvem conectada (@${res.username}) e dados mesclados com segurança.`
-            : `Nuvem unificada ativada para @${res.username} (AES-256-GCM).`;
+        res.action === 'created_fresh'
+          ? `Nova nuvem privada criada para @${res.username} e dados locais cifrados (AES-256-GCM).`
+          : res.action === 'pulled'
+            ? `Nuvem conectada (@${res.username}) e dados restaurados.`
+            : res.action === 'merged'
+              ? `Nuvem conectada (@${res.username}) e dados mesclados com segurança.`
+              : `Nuvem unificada ativada para @${res.username} (AES-256-GCM).`;
       showToast(
         res.hasLegacyFinanceGist
           ? `${actionMsg} Histórico financeiro antigo detectado — pronto para importar abaixo.`
@@ -165,6 +167,11 @@ export function SettingsPage() {
     } finally {
       setCloudConnecting(false);
     }
+  };
+
+  const handleConnectCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runConnectCloud(false);
   };
 
   const handleDisconnectCloud = () => {
@@ -436,10 +443,12 @@ export function SettingsPage() {
     setLegacyError('');
     setLegacyImporting(true);
     try {
-      const res = await importLegacyFinanceJsonFile(file, 'merge');
+      const res = await importLegacyFinanceJsonFile(file, legacyImportMode);
       await refreshData();
       showToast(
-        `${res.expensesCount} lançamentos e ${res.statusesCount} status importados para Finanças.`,
+        `${res.expensesCount} lançamentos importados para Finanças (${
+          legacyImportMode === 'replace' ? 'base financeira substituída' : 'mesclados'
+        }).`,
         'success'
       );
     } catch (err) {
@@ -655,7 +664,16 @@ export function SettingsPage() {
               />
             </label>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={cloudConnecting || !ghToken.trim()}
+                onClick={() => void runConnectCloud(true)}
+                title="Ignora Gists antigos incompatíveis e cria um Gist privado novo com esta chave"
+              >
+                <span>Iniciar nuvem limpa com esta chave</span>
+              </button>
               <button type="submit" className="btn btn-primary" disabled={cloudConnecting}>
                 <Cloud size={15} />
                 <span>{cloudConnecting ? 'Conectando e cifrando...' : 'Conectar e Sincronizar'}</span>
@@ -970,7 +988,26 @@ export function SettingsPage() {
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+          <div className="fin-segment" style={{ width: 'auto' }}>
+            <button
+              type="button"
+              className={`fin-segment-btn ${legacyImportMode === 'replace' ? 'active' : ''}`}
+              style={{ padding: '6px 12px' }}
+              onClick={() => setLegacyImportMode('replace')}
+            >
+              Substituir Finanças
+            </button>
+            <button
+              type="button"
+              className={`fin-segment-btn ${legacyImportMode === 'merge' ? 'active' : ''}`}
+              style={{ padding: '6px 12px' }}
+              onClick={() => setLegacyImportMode('merge')}
+            >
+              Mesclar com atuais
+            </button>
+          </div>
+
           {cloudMeta.connected && (
             <button
               type="button"
@@ -994,7 +1031,7 @@ export function SettingsPage() {
             onClick={() => legacyFinanceFileRef.current?.click()}
           >
             <Upload size={15} />
-            <span>Importar Backup JSON Antigo</span>
+            <span>Importar Lançamentos (.json)</span>
           </button>
 
           <input
