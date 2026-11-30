@@ -35,7 +35,7 @@ export function FloatingDock() {
     };
   }, [menuOpen]);
 
-  const handleQuickAction = (target: 'reminder' | 'activity' | 'event', route: string) => {
+  const handleQuickAction = (target: 'reminder' | 'activity' | 'event' | 'expense', route: string) => {
     setMenuOpen(false);
     triggerQuickCreate(target);
     navigate(route);
@@ -67,6 +67,15 @@ export function FloatingDock() {
           className={`dock-quick-menu ${menuOpen ? 'open' : 'closed'}`}
           aria-hidden={!menuOpen}
         >
+          <button
+            type="button"
+            className="dock-quick-item"
+            onClick={() => handleQuickAction('expense', '/financeiro')}
+          >
+            <Wallet size={15} color="var(--text-secondary)" />
+            <span>Nova Despesa</span>
+          </button>
+
           <button
             type="button"
             className="dock-quick-item"

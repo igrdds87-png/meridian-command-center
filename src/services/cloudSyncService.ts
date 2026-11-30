@@ -212,7 +212,15 @@ async function findExistingCommandCenterGist(token: string): Promise<string | nu
 }
 
 function hasMeaningfulLocalData(payload: MeridianBackupPayload): boolean {
+  const fin = payload.data.finance;
+  const hasFinance =
+    Boolean(fin) &&
+    (fin.expenses.length > 0 ||
+      fin.incomeConfig.defaults.salario > 0 ||
+      fin.incomeConfig.defaults.extra > 0 ||
+      Object.keys(fin.statuses).length > 0);
   return (
+    hasFinance ||
     payload.data.reminders.length > 0 ||
     payload.data.reminderLists.length > 0 ||
     payload.data.academicSubjects.length > 0 ||

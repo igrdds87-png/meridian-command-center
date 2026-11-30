@@ -4,6 +4,7 @@ import type {
   AcademicSubject,
   AppLink,
   CalendarEvent,
+  FinanceData,
   KeyValueRecord,
   NotificationSettings,
   Reminder,
@@ -13,13 +14,24 @@ import type {
 } from './types';
 
 export const DB_NAME = 'MeridianDB';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
-export const FINANCIAL_APP_URL = 'https://igrdds87-png.github.io/grana-site/';
 export const DEFAULT_ASSISTANT_URL = 'https://gemini.google.com/';
 export const CEJUSC_APP_URL = 'https://igrdds87-png.github.io/cejusc-empresarial/';
 export const AVA_CEAP_URL = 'https://ava.ceap.br/form-login.php';
 export const OFFICIAL_CALENDAR_PDF_ID = 'official-academic-calendar';
+
+export const DEFAULT_FINANCE_DATA: FinanceData = {
+  expenses: [],
+  incomeConfig: {
+    defaults: {
+      salario: 0,
+      extra: 0,
+    },
+    overrides: {},
+  },
+  statuses: {},
+};
 
 // Listas zeradas por padrão: o proprietário cria apenas suas próprias listas
 export const DEFAULT_REMINDER_LISTS: ReminderList[] = [];
@@ -144,6 +156,10 @@ interface MeridianDBSchema extends DBSchema {
     key: string;
     value: KeyValueRecord;
   };
+  financeStore: {
+    key: string;
+    value: KeyValueRecord<FinanceData>;
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<MeridianDBSchema>> | null = null;
@@ -205,6 +221,10 @@ export function getDb(): Promise<IDBPDatabase<MeridianDBSchema>> {
 
         if (!db.objectStoreNames.contains('notificationSettings')) {
           db.createObjectStore('notificationSettings', { keyPath: 'key' });
+        }
+
+        if (!db.objectStoreNames.contains('financeStore')) {
+          db.createObjectStore('financeStore', { keyPath: 'key' });
         }
       },
     });
@@ -286,6 +306,11 @@ export async function ensureInitialStores(): Promise<void> {
   const notifRow = await db.get('notificationSettings', 'settings');
   if (!notifRow) {
     await db.put('notificationSettings', { key: 'settings', value: DEFAULT_NOTIFICATION_SETTINGS });
+  }
+
+  const financeRow = await db.get('financeStore', 'state');
+  if (!financeRow) {
+    await db.put('financeStore', { key: 'state', value: DEFAULT_FINANCE_DATA });
   }
 }
 

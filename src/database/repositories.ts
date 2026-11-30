@@ -1,4 +1,5 @@
 import {
+  DEFAULT_FINANCE_DATA,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   OFFICIAL_CALENDAR_PDF_ID,
@@ -11,6 +12,7 @@ import type {
   AcademicSubject,
   AppLink,
   CalendarEvent,
+  FinanceData,
   ListAccentColor,
   NotificationSettings,
   Reminder,
@@ -30,6 +32,7 @@ export interface MeridianSnapshot {
   appLinks: AppLink[];
   userPreferences: UserPreferences;
   notificationSettings: NotificationSettings;
+  finance: FinanceData;
 }
 
 export async function loadAllData(): Promise<MeridianSnapshot> {
@@ -46,6 +49,7 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     appLinks,
     prefRow,
     notifRow,
+    financeRow,
   ] = await Promise.all([
     db.getAll('reminders'),
     db.getAll('reminderLists'),
@@ -56,6 +60,7 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     db.getAll('appLinks'),
     db.get('userPreferences', 'preferences'),
     db.get('notificationSettings', 'settings'),
+    db.get('financeStore', 'state'),
   ]);
 
   const mergedPrefs: UserPreferences = {
@@ -72,6 +77,23 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     ...((notifRow?.value as Partial<NotificationSettings>) || {}),
   };
 
+  const rawFinance = financeRow?.value as Partial<FinanceData> | undefined;
+  const mergedFinance: FinanceData = {
+    expenses: Array.isArray(rawFinance?.expenses) ? rawFinance.expenses : [],
+    incomeConfig: {
+      defaults: {
+        salario: Number(rawFinance?.incomeConfig?.defaults?.salario) || 0,
+        extra: Number(rawFinance?.incomeConfig?.defaults?.extra) || 0,
+      },
+      overrides:
+        rawFinance?.incomeConfig?.overrides && typeof rawFinance.incomeConfig.overrides === 'object'
+          ? rawFinance.incomeConfig.overrides
+          : {},
+    },
+    statuses:
+      rawFinance?.statuses && typeof rawFinance.statuses === 'object' ? rawFinance.statuses : {},
+  };
+
   return {
     reminders,
     reminderLists,
@@ -82,6 +104,7 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     appLinks: appLinks.sort((a, b) => a.order - b.order),
     userPreferences: mergedPrefs,
     notificationSettings: mergedNotif,
+    finance: mergedFinance || DEFAULT_FINANCE_DATA,
   };
 }
 
@@ -332,4 +355,11 @@ export async function saveUserPreferences(prefs: UserPreferences): Promise<void>
 export async function saveNotificationSettings(settings: NotificationSettings): Promise<void> {
   const db = await getDb();
   await db.put('notificationSettings', { key: 'settings', value: settings });
+}
+
+/* ==================== FINANÇAS (NATIVO) ==================== */
+
+export async function saveFinanceData(finance: FinanceData): Promise<void> {
+  const db = await getDb();
+  await db.put('financeStore', { key: 'state', value: finance });
 }

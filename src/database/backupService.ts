@@ -1,5 +1,6 @@
 import {
   DEFAULT_APP_LINKS,
+  DEFAULT_FINANCE_DATA,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_REMINDER_LISTS,
   DEFAULT_USER_PREFERENCES,
@@ -14,6 +15,10 @@ import type {
   AppLink,
   CalendarEvent,
   CalendarEventCategory,
+  FinanceData,
+  FinanceExpense,
+  FinanceIncomeConfig,
+  FinanceStatusMap,
   MeridianBackupPayload,
   NotificationSettings,
   PriorityLevel,
@@ -262,6 +267,110 @@ function sanitizeNotificationSettings(raw: unknown): NotificationSettings {
   };
 }
 
+export function sanitizeFinanceExpense(raw: unknown): FinanceExpense | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = asCleanStr(r.id, 120);
+  const nome = asCleanStr(r.nome, 160);
+  const valor = Number(r.valor);
+  if (!id || !nome || !Number.isFinite(valor) || valor < 0) return null;
+
+  const tipo: 'fixo' | 'cartao' = r.tipo === 'cartao' ? 'cartao' : 'fixo';
+  const responsavel: 'Igor' | 'Mãe' = r.responsavel === 'Mãe' ? 'Mãe' : 'Igor';
+  const mesInicio =
+    typeof r.mesInicio === 'string' && /^\d{4}-\d{2}$/.test(r.mesInicio)
+      ? r.mesInicio
+      : getTodayStr().slice(0, 7);
+  const dia =
+    r.diaVencimento != null && Number.isFinite(Number(r.diaVencimento))
+      ? Math.min(31, Math.max(1, Math.trunc(Number(r.diaVencimento))))
+      : null;
+
+  return {
+    id,
+    nome,
+    categoria: asCleanStr(r.categoria, 60) || 'Outros',
+    valor: Math.round(valor * 100) / 100,
+    diaVencimento: dia,
+    responsavel,
+    tipo,
+    recorrente: Boolean(r.recorrente),
+    parcelaInicial: Math.max(1, Math.trunc(Number(r.parcelaInicial) || 1)),
+    totalParcelas: Math.max(0, Math.trunc(Number(r.totalParcelas) || 0)),
+    mesInicio,
+    mesesExcluidos: Array.isArray(r.mesesExcluidos)
+      ? r.mesesExcluidos.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m))
+      : [],
+    mesFim: typeof r.mesFim === 'string' && /^\d{4}-\d{2}$/.test(r.mesFim) ? r.mesFim : null,
+  };
+}
+
+export function sanitizeFinanceIncomeConfig(raw: unknown): FinanceIncomeConfig {
+  const safe: FinanceIncomeConfig = {
+    defaults: { salario: 0, extra: 0 },
+    overrides: {},
+  };
+  if (!raw || typeof raw !== 'object') return safe;
+  const obj = raw as Record<string, unknown>;
+  const defs = obj.defaults as Record<string, unknown> | undefined;
+  if (defs && typeof defs === 'object') {
+    const sal = Number(defs.salario);
+    const ext = Number(defs.extra);
+    if (Number.isFinite(sal) && sal >= 0) safe.defaults.salario = Math.round(sal * 100) / 100;
+    if (Number.isFinite(ext) && ext >= 0) safe.defaults.extra = Math.round(ext * 100) / 100;
+  }
+
+  if (obj.overrides && typeof obj.overrides === 'object') {
+    for (const [monthKey, entry] of Object.entries(obj.overrides as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(monthKey) || !/^\d{4}-\d{2}$/.test(monthKey) || !entry || typeof entry !== 'object') {
+        continue;
+      }
+      const e = entry as Record<string, unknown>;
+      const cleanEntry: Partial<{ salario: number; extra: number }> = {};
+      if (typeof e.salario === 'number' && Number.isFinite(e.salario) && e.salario >= 0) {
+        cleanEntry.salario = Math.round(e.salario * 100) / 100;
+      }
+      if (typeof e.extra === 'number' && Number.isFinite(e.extra) && e.extra >= 0) {
+        cleanEntry.extra = Math.round(e.extra * 100) / 100;
+      }
+      if (Object.keys(cleanEntry).length > 0) {
+        safe.overrides[monthKey] = cleanEntry;
+      }
+    }
+  }
+  return safe;
+}
+
+export function sanitizeFinanceStatuses(raw: unknown): FinanceStatusMap {
+  const out: FinanceStatusMap = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!FORBIDDEN_KEYS.has(k) && k.startsWith('status_') && (v === 'pago' || v === 'pendente')) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function sanitizeFinanceData(raw: unknown): FinanceData {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      expenses: [],
+      incomeConfig: { defaults: { ...DEFAULT_FINANCE_DATA.incomeConfig.defaults }, overrides: {} },
+      statuses: {},
+    };
+  }
+  const f = raw as Record<string, unknown>;
+  const expenses = Array.isArray(f.expenses)
+    ? f.expenses.map(sanitizeFinanceExpense).filter((x): x is FinanceExpense => x !== null)
+    : [];
+  return {
+    expenses,
+    incomeConfig: sanitizeFinanceIncomeConfig(f.incomeConfig),
+    statuses: sanitizeFinanceStatuses(f.statuses),
+  };
+}
+
 export function validateAndSanitizeBackup(rawInput: unknown): MeridianBackupPayload {
   const safe = stripDangerousKeys(rawInput);
   if (!safe || typeof safe !== 'object') {
@@ -306,6 +415,7 @@ export function validateAndSanitizeBackup(rawInput: unknown): MeridianBackupPayl
       appLinks: appLinks.length > 0 ? appLinks : [...DEFAULT_APP_LINKS],
       userPreferences: sanitizePreferences(data.userPreferences),
       notificationSettings: sanitizeNotificationSettings(data.notificationSettings),
+      finance: sanitizeFinanceData(data.finance),
     },
   };
 }
@@ -365,6 +475,7 @@ export interface ParsedBackupPreview {
     academicActivities: number;
     calendarEvents: number;
     appLinks: number;
+    financeExpenses: number;
   };
 }
 
@@ -403,6 +514,7 @@ export async function parseBackupFile(file: File, password?: string): Promise<Pa
       academicActivities: validated.data.academicActivities.length,
       calendarEvents: validated.data.calendarEvents.length,
       appLinks: validated.data.appLinks.length,
+      financeExpenses: validated.data.finance.expenses.length,
     },
   };
 }
@@ -430,6 +542,7 @@ export async function applyImportedBackup(
       'appLinks',
       'userPreferences',
       'notificationSettings',
+      'financeStore',
     ],
     'readwrite'
   );
@@ -462,6 +575,38 @@ export async function applyImportedBackup(
     await tx.objectStore('appLinks').put(link);
   }
 
+  // Mescla ou substitui dados financeiros no IndexedDB
+  const existingFinRow = await tx.objectStore('financeStore').get('state');
+  const existingFin = sanitizeFinanceData(existingFinRow?.value);
+  const incomingFin = sanitizeFinanceData(payload.data.finance);
+
+  let nextFinance: FinanceData;
+  if (mode === 'replace') {
+    nextFinance = incomingFin;
+  } else {
+    const expMap = new Map<string, FinanceExpense>();
+    for (const e of existingFin.expenses) expMap.set(e.id, e);
+    for (const e of incomingFin.expenses) expMap.set(e.id, e);
+    nextFinance = {
+      expenses: Array.from(expMap.values()),
+      incomeConfig: {
+        defaults: {
+          salario: incomingFin.incomeConfig.defaults.salario || existingFin.incomeConfig.defaults.salario,
+          extra: incomingFin.incomeConfig.defaults.extra || existingFin.incomeConfig.defaults.extra,
+        },
+        overrides: {
+          ...existingFin.incomeConfig.overrides,
+          ...incomingFin.incomeConfig.overrides,
+        },
+      },
+      statuses: {
+        ...existingFin.statuses,
+        ...incomingFin.statuses,
+      },
+    };
+  }
+  await tx.objectStore('financeStore').put({ key: 'state', value: nextFinance });
+
   // Preserva o PIN local configurado no dispositivo atual durante importação
   const nextPrefs: UserPreferences = {
     assistantUrl: payload.data.userPreferences.assistantUrl || currentPrefs.assistantUrl,
@@ -482,4 +627,201 @@ export async function applyImportedBackup(
   }
 
   await tx.done;
+}
+
+/* ==================== IMPORTAÇÃO DO SISTEMA FINANCEIRO ANTIGO ==================== */
+
+function base64ToUint8(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function decryptLegacyFinanceEnvelope(
+  parsed: Record<string, unknown>,
+  token: string
+): Promise<Record<string, unknown>> {
+  if (parsed.format !== 'meridian-e2ee-v1') {
+    return parsed;
+  }
+  if (!crypto?.subtle) {
+    throw new Error('Web Crypto API indisponível para descriptografar o Gist antigo.');
+  }
+  const salt = base64ToUint8(String(parsed.salt || ''));
+  const iv = base64ToUint8(String(parsed.iv || ''));
+  const ciphertext = base64ToUint8(String(parsed.ciphertext || ''));
+  const iterations = Number(parsed.iterations) || 210000;
+
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(token.trim()),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey']
+  );
+  const aesKey = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: 'SHA-256' },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource },
+      aesKey,
+      ciphertext as BufferSource
+    );
+    return JSON.parse(new TextDecoder().decode(plain)) as Record<string, unknown>;
+  } catch {
+    throw new Error(
+      'Não foi possível descriptografar o Gist antigo. Verifique se o token do GitHub é o mesmo utilizado no app anterior.'
+    );
+  }
+}
+
+export async function applyLegacyFinanceData(
+  incoming: FinanceData,
+  mode: 'merge' | 'replace' = 'merge'
+): Promise<{ expensesCount: number; statusesCount: number }> {
+  const db = await getDb();
+  const existingRow = await db.get('financeStore', 'state');
+  const existing = sanitizeFinanceData(existingRow?.value);
+
+  let next: FinanceData;
+  if (mode === 'replace') {
+    next = incoming;
+  } else {
+    const expMap = new Map<string, FinanceExpense>();
+    for (const e of existing.expenses) expMap.set(e.id, e);
+    for (const e of incoming.expenses) expMap.set(e.id, e);
+    next = {
+      expenses: Array.from(expMap.values()),
+      incomeConfig: {
+        defaults: {
+          salario: incoming.incomeConfig.defaults.salario || existing.incomeConfig.defaults.salario,
+          extra: incoming.incomeConfig.defaults.extra || existing.incomeConfig.defaults.extra,
+        },
+        overrides: {
+          ...existing.incomeConfig.overrides,
+          ...incoming.incomeConfig.overrides,
+        },
+      },
+      statuses: {
+        ...existing.statuses,
+        ...incoming.statuses,
+      },
+    };
+  }
+
+  await db.put('financeStore', { key: 'state', value: next });
+  return {
+    expensesCount: incoming.expenses.length,
+    statusesCount: Object.keys(incoming.statuses).length,
+  };
+}
+
+/**
+ * Importa um arquivo JSON exportado pelo aplicativo financeiro anterior.
+ */
+export async function importLegacyFinanceJsonFile(
+  file: File,
+  mode: 'merge' | 'replace' = 'merge'
+): Promise<{ expensesCount: number; statusesCount: number }> {
+  if (file.size > MAX_BACKUP_SIZE_BYTES) {
+    throw new Error('Arquivo excede o limite de segurança de 5 MB.');
+  }
+  const text = await file.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('O arquivo selecionado não contém JSON válido.');
+  }
+
+  const clean = stripDangerousKeys(parsed) as Record<string, unknown>;
+  if (!clean || !Array.isArray(clean.expenses)) {
+    throw new Error('Arquivo incompatível. Selecione um JSON exportado pelo aplicativo financeiro antigo.');
+  }
+
+  const sanitized = sanitizeFinanceData(clean);
+  return applyLegacyFinanceData(sanitized, mode);
+}
+
+/**
+ * Busca e importa diretamente o Gist privado do sistema financeiro anterior
+ * (arquivo `grana-sync.json`, cifrado com `meridian-e2ee-v1` ou JSON simples).
+ */
+export async function importLegacyFinanceFromGist(
+  rawToken: string,
+  mode: 'merge' | 'replace' = 'merge'
+): Promise<{ expensesCount: number; statusesCount: number }> {
+  const token = rawToken.trim();
+  if (!token) {
+    throw new Error('Informe o Personal Access Token do GitHub (escopo gist) utilizado no app antigo.');
+  }
+
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+  };
+
+  let targetGistId: string | null = null;
+  for (let page = 1; page <= 3; page += 1) {
+    const res = await fetch(`https://api.github.com/gists?per_page=100&page=${page}`, {
+      headers,
+      cache: 'no-store',
+    });
+    if (res.status === 401) throw new Error('Token do GitHub inválido ou expirado.');
+    if (!res.ok) throw new Error(`Erro ao consultar Gists no GitHub (${res.status}).`);
+
+    const gists = (await res.json()) as Array<{ id: string; files?: Record<string, unknown> }>;
+    const match = gists.find(
+      (g) => g.files && Object.prototype.hasOwnProperty.call(g.files, 'grana-sync.json')
+    );
+    if (match) {
+      targetGistId = match.id;
+      break;
+    }
+    if (gists.length < 100) break;
+  }
+
+  if (!targetGistId) {
+    throw new Error('Nenhum Gist privado do sistema financeiro antigo foi encontrado nesta conta GitHub.');
+  }
+
+  const gistRes = await fetch(`https://api.github.com/gists/${targetGistId}`, {
+    headers,
+    cache: 'no-store',
+  });
+  if (!gistRes.ok) {
+    throw new Error('Não foi possível baixar o conteúdo do Gist antigo.');
+  }
+
+  const gist = (await gistRes.json()) as {
+    files?: Record<string, { content?: string; truncated?: boolean; raw_url?: string }>;
+  };
+  const file = gist.files?.['grana-sync.json'];
+  if (!file) {
+    throw new Error('Arquivo de dados financeiros não encontrado no Gist.');
+  }
+
+  let content = file.content || '';
+  if (file.truncated && file.raw_url) {
+    const rawRes = await fetch(file.raw_url, { cache: 'no-store' });
+    if (rawRes.ok) content = await rawRes.text();
+  }
+
+  const parsed = stripDangerousKeys(JSON.parse(content)) as Record<string, unknown>;
+  const decrypted = await decryptLegacyFinanceEnvelope(parsed, token);
+  if (!Array.isArray(decrypted.expenses)) {
+    throw new Error('Conteúdo do Gist antigo não contém lançamentos financeiros válidos.');
+  }
+
+  const sanitized = sanitizeFinanceData(decrypted);
+  return applyLegacyFinanceData(sanitized, mode);
 }

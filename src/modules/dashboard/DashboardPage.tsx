@@ -15,6 +15,13 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { DEFAULT_ASSISTANT_URL } from '../../database/db';
+import {
+  calculateMonthSummary,
+  formatCurrency,
+  getCurrentMonthKey,
+  getExpensesForMonth,
+  getIncomeForMonth,
+} from '../finance/financeEngine';
 import { isSafeHttpsUrl } from '../../services/urlValidation';
 import { formatShortDatePtBr, getNowTimeStr, getTodayStr, isDateOverdue } from '../../utils/dates';
 
@@ -102,6 +109,21 @@ export function DashboardPage() {
 
     return candidates[0] || null;
   }, [data.calendarEvents, data.academicActivities, data.reminders, today, nowTime]);
+
+  // Prévia viva: Finanças (mês atual)
+  const financePreview = useMemo(() => {
+    const monthKey = getCurrentMonthKey();
+    const income = getIncomeForMonth(data.finance.incomeConfig, monthKey);
+    const items = getExpensesForMonth(data.finance.expenses, monthKey, data.finance.statuses);
+    const sum = calculateMonthSummary(items, income);
+    const pendingBills = sum.igorTotalCount - sum.igorPaidCount;
+    return {
+      hasData: sum.igorTotalCount > 0 || sum.totalEntradas > 0 || sum.cartaoItems.length > 0 || sum.maeFixos.length > 0,
+      saldoPrevisto: sum.saldoPrevisto,
+      pendingBills,
+      totalPendente: sum.totalIgorPendente,
+    };
+  }, [data.finance]);
 
   // Prévia viva: Faculdade
   const facultyPreview = useMemo(() => {
@@ -279,7 +301,7 @@ export function DashboardPage() {
         <p className="section-label">Painéis de Fluxo</p>
 
         <div className="flow-stack">
-          {/* Fluxo 1: Meridian Finanças (integrado dentro da Central de Comando) */}
+          {/* Fluxo 1: Finanças (100% nativo na Central de Comando) */}
           <button type="button" className="flow-row" onClick={() => navigate('/financeiro')}>
             <span className="flow-icon">
               <Wallet size={19} strokeWidth={1.7} />
@@ -287,14 +309,23 @@ export function DashboardPage() {
 
             <div className="flow-body">
               <div className="flow-title-line">
-                <span className="flow-title">Meridian Finanças</span>
+                <span className="flow-title">Finanças</span>
               </div>
               <div className="flow-preview">
-                Controle financeiro mensal, contas, cartões e balanço pessoal
+                {financePreview.hasData
+                  ? `Saldo previsto: ${formatCurrency(financePreview.saldoPrevisto)}${
+                      financePreview.pendingBills > 0
+                        ? ` · Falta pagar ${formatCurrency(financePreview.totalPendente)}`
+                        : ' · Contas do mês em dia'
+                    }`
+                  : 'Orçamento mensal, contas fixas, parcelas e cartão'}
               </div>
             </div>
 
             <div className="flow-trailing">
+              {financePreview.pendingBills > 0 && (
+                <span className="flow-count">{financePreview.pendingBills}</span>
+              )}
               <ChevronRight size={17} color="var(--text-muted)" />
             </div>
           </button>

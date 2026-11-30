@@ -19,6 +19,7 @@ import {
   Shield,
   Trash2,
   Upload,
+  Wallet,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { BackButton } from '../../components/BackButton';
@@ -27,10 +28,11 @@ import {
   applyImportedBackup,
   exportEncryptedMeridianBackup,
   exportStandardJsonBackup,
+  importLegacyFinanceFromGist,
+  importLegacyFinanceJsonFile,
   parseBackupFile,
   type ParsedBackupPreview,
 } from '../../database/backupService';
-import { FINANCIAL_APP_URL } from '../../database/db';
 import {
   deleteAppLink,
   saveAllAppLinks,
@@ -107,6 +109,10 @@ export function SettingsPage() {
 
   // Importação Segura
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const legacyFinanceFileRef = useRef<HTMLInputElement | null>(null);
+  const [legacyGistToken, setLegacyGistToken] = useState('');
+  const [legacyImporting, setLegacyImporting] = useState(false);
+  const [legacyError, setLegacyError] = useState('');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [importPassOpen, setImportPassOpen] = useState(false);
   const [importPassword, setImportPassword] = useState('');
@@ -417,6 +423,45 @@ export function SettingsPage() {
     }
   };
 
+  /* ==================== MIGRAÇÃO DO SISTEMA FINANCEIRO ANTIGO ==================== */
+  const handleImportLegacyFinanceFile = async (file: File | null) => {
+    if (!file) return;
+    setLegacyError('');
+    setLegacyImporting(true);
+    try {
+      const res = await importLegacyFinanceJsonFile(file, 'merge');
+      await refreshData();
+      showToast(
+        `${res.expensesCount} lançamentos e ${res.statusesCount} status importados para Finanças.`,
+        'success'
+      );
+    } catch (err) {
+      setLegacyError(err instanceof Error ? err.message : 'Erro ao importar arquivo financeiro.');
+    } finally {
+      setLegacyImporting(false);
+      if (legacyFinanceFileRef.current) legacyFinanceFileRef.current.value = '';
+    }
+  };
+
+  const handleImportLegacyFinanceGist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLegacyError('');
+    setLegacyImporting(true);
+    try {
+      const res = await importLegacyFinanceFromGist(legacyGistToken, 'merge');
+      setLegacyGistToken('');
+      await refreshData();
+      showToast(
+        `Migração via Gist concluída: ${res.expensesCount} despesas importadas para Finanças.`,
+        'success'
+      );
+    } catch (err) {
+      setLegacyError(err instanceof Error ? err.message : 'Erro ao importar do Gist antigo.');
+    } finally {
+      setLegacyImporting(false);
+    }
+  };
+
   /* ==================== NOTIFICAÇÕES ==================== */
   const handleToggleNotifications = async (enable: boolean) => {
     if (enable) {
@@ -677,11 +722,6 @@ export function SettingsPage() {
         <form className="form-grid" onSubmit={(e) => void handleSaveMainUrls(e)}>
           {urlsError && <div className="form-error">{urlsError}</div>}
 
-          <div className="field">
-            <span className="field-label">Meridian Financeiro (Integrado · Instância isolada)</span>
-            <input className="input" value={FINANCIAL_APP_URL} readOnly disabled />
-          </div>
-
           <label className="field">
             <span className="field-label">URL do Assistente (padrão: Gemini · somente https://)</span>
             <input
@@ -864,6 +904,81 @@ export function SettingsPage() {
             onChange={(e) => void handleFileChosen(e.target.files?.[0] || null)}
           />
         </div>
+      </section>
+
+      {/* 5B. MIGRAÇÃO DO SISTEMA FINANCEIRO ANTIGO */}
+      <section className="card" style={{ padding: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <Wallet size={18} color="var(--accent-bronze)" />
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>
+            Importar Lançamentos do Sistema Financeiro Antigo
+          </h2>
+        </div>
+        <p style={{ margin: '0 0 14px', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+          Traga todas as suas despesas, salários, parcelas e histórico de pagamentos do aplicativo
+          financeiro anterior diretamente para o módulo nativo <strong>Finanças</strong> (os dados
+          são mesclados sem apagar nada existente e passam a sincronizar na nuvem criptografada da Meridian).
+        </p>
+
+        {legacyError && (
+          <div className="form-error" style={{ marginBottom: 12 }}>
+            {legacyError}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={legacyImporting}
+            onClick={() => legacyFinanceFileRef.current?.click()}
+          >
+            <Upload size={15} />
+            <span>Importar Backup JSON Antigo</span>
+          </button>
+
+          <input
+            ref={legacyFinanceFileRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={(e) => void handleImportLegacyFinanceFile(e.target.files?.[0] || null)}
+          />
+        </div>
+
+        <form
+          onSubmit={(e) => void handleImportLegacyFinanceGist(e)}
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            paddingTop: 14,
+            display: 'flex',
+            gap: 10,
+            flexWrap: 'wrap',
+            alignItems: 'flex-end',
+          }}
+        >
+          <label className="field" style={{ flex: 1, minWidth: 220 }}>
+            <span className="field-label">
+              Ou importar direto do Gist privado antigo (Personal Access Token com escopo gist)
+            </span>
+            <input
+              type="password"
+              className="input"
+              value={legacyGistToken}
+              onChange={(e) => setLegacyGistToken(e.target.value)}
+              placeholder="ghp_... ou github_pat_..."
+              autoComplete="off"
+            />
+          </label>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={legacyImporting || !legacyGistToken.trim()}
+          >
+            <Cloud size={15} />
+            <span>{legacyImporting ? 'Importando...' : 'Importar do Gist Antigo'}</span>
+          </button>
+        </form>
       </section>
 
       {/* 6. NOTIFICAÇÕES LOCAIS (PC E CELULAR PWA) */}
@@ -1171,6 +1286,7 @@ export function SettingsPage() {
               <div>Compromissos: <strong>{importPreview.counts.calendarEvents}</strong></div>
               <div>Disciplinas: <strong>{importPreview.counts.academicSubjects}</strong></div>
               <div>Atividades: <strong>{importPreview.counts.academicActivities}</strong></div>
+              <div>Despesas Finanças: <strong>{importPreview.counts.financeExpenses}</strong></div>
               <div>Atalhos: <strong>{importPreview.counts.appLinks}</strong></div>
             </div>
 

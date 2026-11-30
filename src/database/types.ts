@@ -162,6 +162,40 @@ export interface NotificationSettings {
   notifyAcademic: boolean;
 }
 
+export interface FinanceExpense {
+  id: string;
+  nome: string;
+  categoria: string;
+  valor: number;
+  diaVencimento: number | null;
+  responsavel: 'Igor' | 'Mãe';
+  tipo: 'fixo' | 'cartao';
+  recorrente: boolean;
+  parcelaInicial: number;
+  totalParcelas: number;
+  mesInicio: string; // YYYY-MM
+  mesesExcluidos: string[];
+  mesFim: string | null;
+}
+
+export interface FinanceIncomeValues {
+  salario: number;
+  extra: number;
+}
+
+export interface FinanceIncomeConfig {
+  defaults: FinanceIncomeValues;
+  overrides: Record<string, Partial<FinanceIncomeValues>>;
+}
+
+export type FinanceStatusMap = Record<string, 'pago' | 'pendente'>;
+
+export interface FinanceData {
+  expenses: FinanceExpense[];
+  incomeConfig: FinanceIncomeConfig;
+  statuses: FinanceStatusMap;
+}
+
 export interface MeridianBackupPayload {
   app: 'MERIDIAN_COMMAND_CENTER';
   version: 1;
@@ -175,5 +209,6 @@ export interface MeridianBackupPayload {
     appLinks: AppLink[];
     userPreferences: UserPreferences;
     notificationSettings: NotificationSettings;
+    finance: FinanceData;
   };
 }

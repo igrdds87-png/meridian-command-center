@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  DEFAULT_FINANCE_DATA,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_USER_PREFERENCES,
 } from '../database/db';
@@ -23,7 +24,7 @@ const THEME_PREF_FLAG = 'meridian_cc_theme_pref_v1';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
-export type QuickCreateTarget = 'reminder' | 'activity' | 'event' | null;
+export type QuickCreateTarget = 'reminder' | 'activity' | 'event' | 'expense' | null;
 export type CloudSyncStatus = 'disconnected' | 'idle' | 'syncing' | 'synced' | 'error';
 
 export interface QuickCreateRequest {
@@ -73,6 +74,7 @@ const emptySnapshot: MeridianSnapshot = {
   appLinks: [],
   userPreferences: DEFAULT_USER_PREFERENCES,
   notificationSettings: DEFAULT_NOTIFICATION_SETTINGS,
+  finance: DEFAULT_FINANCE_DATA,
 };
 
 function readStoredThemePref(): ThemePreference {
