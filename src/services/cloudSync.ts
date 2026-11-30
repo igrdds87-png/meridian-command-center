@@ -618,7 +618,7 @@ export async function connectCloudSync(
     let finalRemoteUpdatedAt = remoteUpdatedAt;
 
     if (remoteHas && !localHas) {
-      await applyImportedBackup(remotePayload, 'replace');
+      await applyImportedBackup(remotePayload, 'replace', { downloadSafetyBackup: false });
       action = 'pulled';
       if (!wasEncrypted) {
         finalRemoteUpdatedAt = await pushUnifiedGist(compatibleGistId, token, remotePayload);
@@ -628,7 +628,7 @@ export async function connectCloudSync(
       action = 'pushed';
     } else if (remoteHas && localHas) {
       const merged = mergeMeridianPayloads(localPayload, remotePayload);
-      await applyImportedBackup(merged, 'replace');
+      await applyImportedBackup(merged, 'replace', { downloadSafetyBackup: false });
       finalRemoteUpdatedAt = await pushUnifiedGist(compatibleGistId, token, merged);
       action = 'merged';
     } else {
@@ -716,7 +716,7 @@ export async function pushEncryptedSyncNow(): Promise<{ syncedAt: string; update
 
   if (remoteHas && !localHas) {
     // Dispositivo vazio nunca sobrescreve nuvem populada
-    await applyImportedBackup(remote.payload, 'replace');
+    await applyImportedBackup(remote.payload, 'replace', { downloadSafetyBackup: false });
     const syncedAt = new Date().toISOString();
     saveCloudSyncMeta({
       ...meta,
@@ -733,7 +733,7 @@ export async function pushEncryptedSyncNow(): Promise<{ syncedAt: string; update
     remote.remoteUpdatedAt !== meta.lastRemoteUpdatedAt
   ) {
     payloadToPush = mergeMeridianPayloads(localPayload, remote.payload);
-    await applyImportedBackup(payloadToPush, 'replace');
+    await applyImportedBackup(payloadToPush, 'replace', { downloadSafetyBackup: false });
     updatedLocally = true;
   }
 
@@ -796,12 +796,12 @@ export async function syncWithCloudNow(): Promise<{ updatedLocally: boolean; syn
   let finalRemoteUpdatedAt = remote.remoteUpdatedAt;
 
   if (remoteHas && !localHas) {
-    await applyImportedBackup(remote.payload, 'replace');
+    await applyImportedBackup(remote.payload, 'replace', { downloadSafetyBackup: false });
     updatedLocally = true;
     touchLocalUpdatedAt(remote.remoteUpdatedAt);
   } else if (remoteHas && (remoteChanged || remoteTime > localTime)) {
     const merged = localHas ? mergeMeridianPayloads(localPayload, remote.payload) : remote.payload;
-    await applyImportedBackup(merged, 'replace');
+    await applyImportedBackup(merged, 'replace', { downloadSafetyBackup: false });
     updatedLocally = true;
     if (localHas && localTime > 0) {
       finalRemoteUpdatedAt = await pushUnifiedGist(meta.gistId, token, merged);

@@ -422,7 +422,9 @@ export function SettingsPage() {
   const handleApplyImport = async (mode: 'merge' | 'replace') => {
     if (!importPreview) return;
     try {
-      await applyImportedBackup(importPreview.payload, mode);
+      await applyImportedBackup(importPreview.payload, mode, {
+        downloadSafetyBackup: mode === 'replace',
+      });
       await refreshData();
       setImportPreview(null);
       setPendingFile(null);

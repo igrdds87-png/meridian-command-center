@@ -521,10 +521,11 @@ export async function parseBackupFile(file: File, password?: string): Promise<Pa
 
 export async function applyImportedBackup(
   payload: MeridianBackupPayload,
-  mode: 'merge' | 'replace'
+  mode: 'merge' | 'replace',
+  options?: { downloadSafetyBackup?: boolean }
 ): Promise<void> {
-  if (mode === 'replace') {
-    // Backup automático de segurança antes de substituir
+  if (mode === 'replace' && options?.downloadSafetyBackup === true) {
+    // Backup automático de segurança apenas quando acionado manualmente na importação de arquivo
     await exportStandardJsonBackup('meridian-seguranca-pre-substituicao');
   }
 
