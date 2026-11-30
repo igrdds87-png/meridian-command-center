@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowDownRight,
@@ -7,14 +7,20 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  Download,
   Pencil,
   Plus,
+  Upload,
   X,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { BackButton } from '../../components/BackButton';
+import { Dialog } from '../../components/Dialog';
+import { importLegacyFinanceJsonFile } from '../../database/backupService';
 import { saveFinanceData } from '../../database/repositories';
 import type { FinanceData, FinanceExpense } from '../../database/types';
+import { migrateLegacyFinanceFromCloud } from '../../services/cloudSync';
 import { FinanceExpenseItem } from './FinanceExpenseItem';
 import { FinanceExpenseModal } from './FinanceExpenseModal';
 import { FinancePixHud } from './FinancePixHud';
@@ -156,7 +162,7 @@ function EditableIncomeRow({
 }
 
 export function FinancePage() {
-  const { data, refreshData, showToast, quickCreateTarget, consumeQuickCreate } = useApp();
+  const { data, refreshData, showToast, quickCreateTarget, consumeQuickCreate, cloudMeta } = useApp();
   const navigate = useNavigate();
 
   const todayMonth = useMemo(() => getCurrentMonthKey(), []);
@@ -166,6 +172,13 @@ export function FinancePage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<FinanceExpense | null>(null);
+
+  // Migração direta do Financeiro Antigo dentro da aba Finanças
+  const [migrateOpen, setMigrateOpen] = useState(false);
+  const [migrateToken, setMigrateToken] = useState('');
+  const [migrating, setMigrating] = useState(false);
+  const [migrateError, setMigrateError] = useState('');
+  const legacyFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [pixMode, setPixMode] = useState(false);
   const [pixSelectedIds, setPixSelectedIds] = useState<Set<string>>(() => new Set());
@@ -425,6 +438,46 @@ export function FinancePage() {
     });
   };
 
+  /* ==================== MIGRAÇÃO DO FINANCEIRO ANTIGO ==================== */
+  const handleMigrateViaCloud = async (tokenOverride?: string) => {
+    setMigrateError('');
+    setMigrating(true);
+    try {
+      const res = await migrateLegacyFinanceFromCloud(tokenOverride, 'merge');
+      setMigrateToken('');
+      setMigrateOpen(false);
+      await refreshData();
+      showToast(
+        `Migração concluída: ${res.expensesCount} lançamentos e ${res.statusesCount} status importados.`,
+        'success'
+      );
+    } catch (err) {
+      setMigrateError(err instanceof Error ? err.message : 'Erro ao importar dados antigos.');
+    } finally {
+      setMigrating(false);
+    }
+  };
+
+  const handleMigrateViaJson = async (file: File | null) => {
+    if (!file) return;
+    setMigrateError('');
+    setMigrating(true);
+    try {
+      const res = await importLegacyFinanceJsonFile(file, 'merge');
+      setMigrateOpen(false);
+      await refreshData();
+      showToast(
+        `Backup importado: ${res.expensesCount} lançamentos e ${res.statusesCount} status restaurados.`,
+        'success'
+      );
+    } catch (err) {
+      setMigrateError(err instanceof Error ? err.message : 'Erro ao ler o arquivo JSON.');
+    } finally {
+      setMigrating(false);
+      if (legacyFileInputRef.current) legacyFileInputRef.current.value = '';
+    }
+  };
+
   /* ==================== CÁLCULOS VISUAIS ==================== */
 
   const isPositive = summary.saldoPrevisto >= 0;
@@ -457,6 +510,19 @@ export function FinancePage() {
         <div className="module-actions">
           <button
             type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setMigrateError('');
+              setMigrateOpen(true);
+            }}
+            title="Importar lançamentos do aplicativo financeiro antigo"
+          >
+            <Download size={15} />
+            <span>Migrar dados</span>
+          </button>
+
+          <button
+            type="button"
             className={`btn ${pixMode ? 'btn-primary' : 'btn-secondary'}`}
             onClick={handleTogglePixMode}
           >
@@ -477,6 +543,38 @@ export function FinancePage() {
           </button>
         </div>
       </div>
+
+      {/* Convite discreto quando ainda não há lançamentos financeiros */}
+      {finance.expenses.length === 0 && finance.incomeConfig.defaults.salario === 0 && (
+        <div
+          className="card"
+          style={{
+            padding: '14px 18px',
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            Já utilizava o aplicativo financeiro antigo? Importe todos os seus lançamentos, parcelas e salários em 1 clique.
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
+            onClick={() => {
+              setMigrateError('');
+              setMigrateOpen(true);
+            }}
+          >
+            <Cloud size={14} color="var(--accent-bronze)" />
+            <span>Importar do Financeiro Antigo</span>
+          </button>
+        </div>
+      )}
 
       {/* Barra de Ciclo Mensal + Abas Internas */}
       <div className="fin-controls-bar">
@@ -1022,6 +1120,95 @@ export function FinancePage() {
         currentMonth={currentMonth}
         defaultTab={activeTab}
       />
+
+      {/* Modal: Importar / Migrar Dados do Financeiro Antigo */}
+      <Dialog
+        open={migrateOpen}
+        onClose={() => setMigrateOpen(false)}
+        title="Importar do Financeiro Antigo"
+      >
+        <div className="form-grid">
+          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            Puxe todos os seus lançamentos, salários, parcelas, <strong>Minhas Contas</strong>,{' '}
+            <strong>Cartão & Mãe</strong> e históricos de pagamento salvos no aplicativo anterior
+            sem perder nenhum centavo.
+          </p>
+
+          {migrateError && <div className="form-error">{migrateError}</div>}
+
+          {cloudMeta.connected && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={migrating}
+              onClick={() => void handleMigrateViaCloud()}
+            >
+              <Cloud size={16} />
+              <span>
+                {migrating
+                  ? 'Importando da nuvem...'
+                  : `Importar em 1 clique (@${cloudMeta.username})`}
+              </span>
+            </button>
+          )}
+
+          <form
+            className="form-grid"
+            style={{
+              borderTop: cloudMeta.connected ? '1px solid var(--border-subtle)' : undefined,
+              paddingTop: cloudMeta.connected ? 12 : 0,
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleMigrateViaCloud(migrateToken);
+            }}
+          >
+            <label className="field">
+              <span className="field-label">
+                {cloudMeta.connected
+                  ? 'Ou informe outra chave do GitHub (escopo gist)'
+                  : 'Chave do GitHub utilizada no financeiro antigo (escopo gist)'}
+              </span>
+              <input
+                type="password"
+                className="input"
+                value={migrateToken}
+                onChange={(e) => setMigrateToken(e.target.value)}
+                placeholder="ghp_... ou github_pat_..."
+                autoComplete="off"
+              />
+            </label>
+            <button
+              type="submit"
+              className={cloudMeta.connected ? 'btn btn-secondary' : 'btn btn-primary'}
+              disabled={migrating || !migrateToken.trim()}
+            >
+              <Cloud size={15} />
+              <span>{migrating ? 'Importando...' : 'Importar do Gist Antigo'}</span>
+            </button>
+          </form>
+
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: '100%' }}
+              disabled={migrating}
+              onClick={() => legacyFileInputRef.current?.click()}
+            >
+              <Upload size={15} />
+              <span>Importar arquivo .json exportado do app antigo</span>
+            </button>
+            <input
+              ref={legacyFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: 'none' }}
+              onChange={(e) => void handleMigrateViaJson(e.target.files?.[0] || null)}
+            />
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

@@ -11,7 +11,7 @@ import {
   syncWithCloudNow,
   touchLocalUpdatedAt,
   type CloudSyncMeta,
-} from '../services/cloudSyncService';
+} from '../services/cloudSync';
 import {
   checkAndFireUpcomingNotifications,
   computeOverdueSummary,
@@ -60,6 +60,7 @@ interface AppContextValue {
   consumeQuickCreate: () => void;
   cloudMeta: CloudSyncMeta;
   cloudStatus: CloudSyncStatus;
+  cloudError: string;
   refreshCloudMeta: () => void;
   syncCloudNow: (silent?: boolean) => Promise<void>;
 }
@@ -113,6 +114,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() =>
     loadCloudSyncMeta().connected ? 'synced' : 'disconnected'
   );
+  const [cloudError, setCloudError] = useState('');
 
   const lastActivityRef = useRef<number>(Date.now());
   const initialLockCheckedRef = useRef(false);
@@ -168,6 +170,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const meta = loadCloudSyncMeta();
     setCloudMeta(meta);
     setCloudStatus(meta.connected ? 'synced' : 'disconnected');
+    if (!meta.connected) setCloudError('');
   }, []);
 
   const scheduleCloudPush = useCallback(() => {
@@ -180,16 +183,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (syncInFlightRef.current) return;
       syncInFlightRef.current = true;
       setCloudStatus('syncing');
+      setCloudError('');
       try {
-        await pushEncryptedSyncNow();
+        const res = await pushEncryptedSyncNow();
         setCloudMeta(loadCloudSyncMeta());
         setCloudStatus('synced');
-      } catch {
+        if (res.updatedLocally) {
+          const snapshot = await loadAllData();
+          setData(snapshot);
+        }
+      } catch (err) {
         setCloudStatus('error');
+        setCloudError(err instanceof Error ? err.message : 'Sem conexão. Salvo localmente.');
       } finally {
         syncInFlightRef.current = false;
       }
-    }, 1500);
+    }, 650);
   }, []);
 
   const refreshData = useCallback(
@@ -228,6 +237,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!meta.connected || syncInFlightRef.current) return;
       syncInFlightRef.current = true;
       setCloudStatus('syncing');
+      setCloudError('');
       try {
         const res = await syncWithCloudNow();
         setCloudMeta(loadCloudSyncMeta());
@@ -236,15 +246,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await refreshData({ skipCloudPush: true });
         }
         if (!silent) {
-          showToast('Nuvem sincronizada com criptografia AES-256-GCM.', 'success');
+          showToast(
+            res.updatedLocally
+              ? 'Dados atualizados a partir da nuvem cifrada.'
+              : 'Nuvem conectada e sincronizada (AES-256-GCM).',
+            'success'
+          );
         }
       } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Erro ao sincronizar com a nuvem.';
         setCloudStatus('error');
+        setCloudError(msg);
         if (!silent) {
-          showToast(
-            err instanceof Error ? err.message : 'Erro ao sincronizar com a nuvem.',
-            'danger'
-          );
+          showToast(msg, 'danger');
         }
       } finally {
         syncInFlightRef.current = false;
@@ -257,13 +271,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshData({ skipCloudPush: true });
   }, [refreshData]);
 
-  // Sincronização automática ao abrir o app (quando desbloqueado e conectado)
+  // Sincronização automática em tempo real (abertura, foco, retorno e polling 30s)
   useEffect(() => {
-    if (!ready || isLocked) return;
-    if (loadCloudSyncMeta().connected) {
+    if (!ready || isLocked || !cloudMeta.connected) return;
+
+    void syncCloudNow(true);
+
+    const handleFocus = () => {
       void syncCloudNow(true);
-    }
-  }, [ready, isLocked, syncCloudNow]);
+    };
+    const handleOnline = () => {
+      void syncCloudNow(true);
+    };
+
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncCloudNow(true);
+      }
+    }, 30_000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
+      window.clearInterval(pollId);
+    };
+  }, [ready, isLocked, cloudMeta.connected, syncCloudNow]);
 
   // Garante que qualquer flag antiga de borrão seja removida
   useEffect(() => {
@@ -396,6 +431,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         consumeQuickCreate: () => setQuickCreateReq(null),
         cloudMeta,
         cloudStatus,
+        cloudError,
         refreshCloudMeta,
         syncCloudNow,
       }}

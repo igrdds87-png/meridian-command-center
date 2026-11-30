@@ -8,6 +8,7 @@ import {
   CloudOff,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   Fingerprint,
@@ -28,7 +29,6 @@ import {
   applyImportedBackup,
   exportEncryptedMeridianBackup,
   exportStandardJsonBackup,
-  importLegacyFinanceFromGist,
   importLegacyFinanceJsonFile,
   parseBackupFile,
   type ParsedBackupPreview,
@@ -46,9 +46,11 @@ import {
   registerDeviceBiometric,
 } from '../../services/biometricService';
 import {
+  GITHUB_TOKEN_CREATE_URL,
   connectCloudSync,
   disconnectCloudSync,
-} from '../../services/cloudSyncService';
+  migrateLegacyFinanceFromCloud,
+} from '../../services/cloudSync';
 import { generateSaltHex, hashPinWithSalt } from '../../services/cryptoService';
 import {
   dispatchLocalNotification,
@@ -66,14 +68,14 @@ export function SettingsPage() {
     lockNow,
     cloudMeta,
     cloudStatus,
+    cloudError: contextCloudError,
     refreshCloudMeta,
     syncCloudNow,
   } = useApp();
   const navigate = useNavigate();
 
-  // Nuvem Criptografada (Zero-Knowledge GitHub Gist)
+  // Nuvem Unificada (GitHub Gist Privado + AES-256-GCM · 1 token)
   const [ghToken, setGhToken] = useState('');
-  const [syncPassphrase, setSyncPassphrase] = useState('');
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [cloudError, setCloudError] = useState('');
 
@@ -136,21 +138,26 @@ export function SettingsPage() {
     );
   }, [data.userPreferences]);
 
-  /* ==================== NUVEM ZERO-KNOWLEDGE ==================== */
+  /* ==================== NUVEM UNIFICADA (1 TOKEN) ==================== */
   const handleConnectCloud = async (e: React.FormEvent) => {
     e.preventDefault();
     setCloudError('');
     setCloudConnecting(true);
     try {
-      const res = await connectCloudSync(ghToken, syncPassphrase);
+      const res = await connectCloudSync(ghToken);
       setGhToken('');
-      setSyncPassphrase('');
       refreshCloudMeta();
       await refreshData({ skipCloudPush: true });
+      const actionMsg =
+        res.action === 'pulled'
+          ? `Nuvem conectada (@${res.username}) e dados restaurados.`
+          : res.action === 'merged'
+            ? `Nuvem conectada (@${res.username}) e dados mesclados com segurança.`
+            : `Nuvem unificada ativada para @${res.username} (AES-256-GCM).`;
       showToast(
-        res.pulledRemote
-          ? `Conectado como @${res.username} e dados cifrados sincronizados.`
-          : `Nuvem criptografada criada para @${res.username} (AES-256-GCM).`,
+        res.hasLegacyFinanceGist
+          ? `${actionMsg} Histórico financeiro antigo detectado — pronto para importar abaixo.`
+          : actionMsg,
         'success'
       );
     } catch (err) {
@@ -443,16 +450,33 @@ export function SettingsPage() {
     }
   };
 
+  const handleImportLegacyFinanceConnected = async () => {
+    setLegacyError('');
+    setLegacyImporting(true);
+    try {
+      const res = await migrateLegacyFinanceFromCloud(undefined, 'merge');
+      await refreshData();
+      showToast(
+        `Migração concluída: ${res.expensesCount} lançamentos e ${res.statusesCount} status importados para Finanças.`,
+        'success'
+      );
+    } catch (err) {
+      setLegacyError(err instanceof Error ? err.message : 'Erro ao importar do Gist antigo.');
+    } finally {
+      setLegacyImporting(false);
+    }
+  };
+
   const handleImportLegacyFinanceGist = async (e: React.FormEvent) => {
     e.preventDefault();
     setLegacyError('');
     setLegacyImporting(true);
     try {
-      const res = await importLegacyFinanceFromGist(legacyGistToken, 'merge');
+      const res = await migrateLegacyFinanceFromCloud(legacyGistToken, 'merge');
       setLegacyGistToken('');
       await refreshData();
       showToast(
-        `Migração via Gist concluída: ${res.expensesCount} despesas importadas para Finanças.`,
+        `Migração via Gist concluída: ${res.expensesCount} lançamentos importados para Finanças.`,
         'success'
       );
     } catch (err) {
@@ -516,11 +540,15 @@ export function SettingsPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Cloud size={18} color="var(--accent-bronze)" />
             <h2 style={{ margin: 0, fontSize: '1rem' }}>
-              Sincronização em Nuvem Criptografada (PC ↔ Celular)
+              Nuvem Unificada Criptografada (PC ↔ Celular · R$ 0,00)
             </h2>
           </div>
-          <span className={`badge ${cloudMeta.connected ? 'badge-success' : ''}`}>
-            {cloudMeta.connected ? 'Zero-Knowledge AES-256-GCM' : 'Somente local'}
+          <span className={`badge ${cloudMeta.connected ? 'badge-accent' : ''}`}>
+            {cloudMeta.connected
+              ? cloudStatus === 'syncing'
+                ? 'Sincronizando...'
+                : 'Nuvem conectada • Sincronizado'
+              : 'Somente local'}
           </span>
         </div>
 
@@ -540,7 +568,7 @@ export function SettingsPage() {
             >
               <div>
                 Conta conectada: <strong style={{ color: 'var(--text-primary)' }}>@{cloudMeta.username}</strong>{' '}
-                · Gist privado cifrado
+                · GitHub Gist privado cifrado (AES-256-GCM)
               </div>
               <div>
                 Última sincronização:{' '}
@@ -551,10 +579,12 @@ export function SettingsPage() {
                 </strong>
               </div>
               <div>
-                Token e senha mestre ficam protegidos localmente com chave não-exportável no IndexedDB
-                (nunca entram no repositório Git).
+                Sincroniza automaticamente Finanças, Faculdade, Lembretes, Agenda e Configurações.
+                Para conectar outro aparelho, basta colar sua mesma chave do GitHub nele.
               </div>
             </div>
+
+            {contextCloudError && <div className="form-error">{contextCloudError}</div>}
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button
@@ -575,37 +605,51 @@ export function SettingsPage() {
         ) : (
           <form className="form-grid" onSubmit={(e) => void handleConnectCloud(e)}>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Sincronize Faculdade, Lembretes, Agenda e Configurações entre PC e celular gratuitamente via{' '}
-              <strong>GitHub Gist Privado</strong>. Antes de sair do navegador, todo o pacote JSON é
-              criptografado localmente com <strong>AES-256-GCM + PBKDF2</strong> usando sua Senha Mestre —
-              mesmo no Gist, tudo permanece 100% ilegível.
+              Mesmo mecanismo gratuito do aplicativo financeiro anterior: conecte sua conta via{' '}
+              <strong>GitHub Gist privado</strong> com criptografia <strong>AES-256-GCM</strong>.
+              Sua chave fica protegida no dispositivo por chave não-exportável no IndexedDB e nunca entra no repositório.
             </p>
+
+            <ol
+              style={{
+                margin: 0,
+                paddingLeft: 18,
+                fontSize: '0.8rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.6,
+              }}
+            >
+              <li>
+                Use sua chave do GitHub existente (escopo <code>gist</code>) ou gere uma nova no link abaixo.
+              </li>
+              <li>
+                Cole a chave aqui uma única vez no computador e no celular para manter toda a Meridian em sincronia.
+              </li>
+            </ol>
+
+            <div>
+              <a
+                href={GITHUB_TOKEN_CREATE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-secondary"
+                style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
+              >
+                <span>Criar chave no GitHub (permissão gist)</span>
+                <ExternalLink size={13} />
+              </a>
+            </div>
 
             {cloudError && <div className="form-error">{cloudError}</div>}
 
             <label className="field">
-              <span className="field-label">GitHub Personal Access Token (escopo apenas: gist)</span>
+              <span className="field-label">Chave do GitHub (Personal Access Token · escopo gist)</span>
               <input
                 type="password"
                 className="input"
                 value={ghToken}
                 onChange={(e) => setGhToken(e.target.value)}
-                placeholder="ghp_..."
-                autoComplete="off"
-                required
-              />
-            </label>
-
-            <label className="field">
-              <span className="field-label">
-                Senha Mestre de Criptografia (use a mesma senha no PC e no celular)
-              </span>
-              <input
-                type="password"
-                className="input"
-                value={syncPassphrase}
-                onChange={(e) => setSyncPassphrase(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Cole sua chave ghp_... ou github_pat_... aqui"
                 autoComplete="off"
                 required
               />
@@ -614,7 +658,7 @@ export function SettingsPage() {
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" className="btn btn-primary" disabled={cloudConnecting}>
                 <Cloud size={15} />
-                <span>{cloudConnecting ? 'Criptografando e conectando...' : 'Ativar Nuvem Criptografada'}</span>
+                <span>{cloudConnecting ? 'Conectando e cifrando...' : 'Conectar e Sincronizar'}</span>
               </button>
             </div>
           </form>
@@ -927,6 +971,22 @@ export function SettingsPage() {
         )}
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+          {cloudMeta.connected && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={legacyImporting}
+              onClick={() => void handleImportLegacyFinanceConnected()}
+            >
+              <Cloud size={15} />
+              <span>
+                {legacyImporting
+                  ? 'Importando histórico...'
+                  : `Importar do Financeiro Antigo (@${cloudMeta.username})`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-secondary"

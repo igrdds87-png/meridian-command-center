@@ -71,15 +71,15 @@ export function Header() {
               </button>
             )}
 
-            {cloudMeta.connected && (
+            {cloudMeta.connected ? (
               <button
                 type="button"
                 className="cloud-status-pill"
                 onClick={() => void syncCloudNow(false)}
-                title="Sincronizar agora com Gist privado cifrado"
+                title="Forçar sincronização manual com a nuvem criptografada"
               >
                 {cloudStatus === 'syncing' ? (
-                  <RefreshCw size={12} className="spin-icon" />
+                  <RefreshCw size={12} className="spin-icon" color="var(--accent-bronze)" />
                 ) : cloudStatus === 'error' ? (
                   <CloudAlert size={12} color="var(--status-danger)" />
                 ) : (
@@ -87,11 +87,21 @@ export function Header() {
                 )}
                 <span className="cloud-status-text">
                   {cloudStatus === 'syncing'
-                    ? 'Sincronizando'
+                    ? 'Sincronizando...'
                     : cloudStatus === 'error'
-                      ? 'Falha'
-                      : 'Sincronizado'}
+                      ? 'Nuvem · Tentar novamente'
+                      : 'Nuvem conectada • Sincronizado'}
                 </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="cloud-status-pill"
+                onClick={() => navigate('/configuracoes')}
+                title="Conectar nuvem gratuita (PC ↔ Celular)"
+              >
+                <Cloud size={12} color="var(--text-muted)" />
+                <span className="cloud-status-text">Conectar nuvem</span>
               </button>
             )}
           </div>
