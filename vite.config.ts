@@ -23,7 +23,7 @@ export default defineConfig(({ command }) => {
           display: 'standalone',
           orientation: 'any',
           theme_color: '#B3925D',
-          background_color: '#F2EFE9',
+          background_color: '#FAFAFA',
           icons: [
             {
               src: 'icon-192.png',

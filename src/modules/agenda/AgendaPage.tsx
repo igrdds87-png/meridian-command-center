@@ -10,6 +10,7 @@ import {
   MapPin,
   Plus,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { BackButton } from '../../components/BackButton';
@@ -18,6 +19,13 @@ import { Dialog } from '../../components/Dialog';
 import { EmptyState } from '../../components/EmptyState';
 import { deleteCalendarEvent, saveCalendarEvent } from '../../database/repositories';
 import type { CalendarEvent, CalendarEventCategory } from '../../database/types';
+import {
+  addMonths,
+  formatCurrency,
+  formatMonthKey,
+  getCurrentMonthKey,
+  getExpensesForMonth,
+} from '../finance/financeEngine';
 import {
   addDays,
   doTimeRangesOverlap,
@@ -42,8 +50,8 @@ const CATEGORIES: CalendarEventCategory[] = [
 
 interface UnifiedAgendaItem {
   key: string;
-  origin: 'agenda' | 'faculdade' | 'lembretes';
-  originLabel: 'Compromisso' | 'Faculdade' | 'Lembrete';
+  origin: 'agenda' | 'faculdade' | 'lembretes' | 'financas';
+  originLabel: 'Compromisso' | 'Faculdade' | 'Lembrete' | 'Finanças';
   id: string;
   title: string;
   date: string;
@@ -54,6 +62,10 @@ interface UnifiedAgendaItem {
   location?: string;
   description?: string;
   rawEvent?: CalendarEvent;
+  financeAmount?: number;
+  financePaid?: boolean;
+  financeGroup?: string;
+  financeCycle?: string;
 }
 
 export function AgendaPage() {
@@ -72,7 +84,7 @@ export function AgendaPage() {
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
-  const [originFilter, setOriginFilter] = useState<'todas' | 'agenda' | 'faculdade' | 'lembretes'>('todas');
+  const [originFilter, setOriginFilter] = useState<'todas' | 'agenda' | 'faculdade' | 'lembretes' | 'financas'>('todas');
 
   // Modal Compromisso
   const [modalOpen, setModalOpen] = useState(false);
@@ -93,7 +105,7 @@ export function AgendaPage() {
 
   const today = getTodayStr();
 
-  // Unificação sem duplicidade: Compromissos Gerais + Atividades Acadêmicas + Lembretes com data marcada
+  // Unificação total sem duplicidade: Compromissos + Faculdade + Lembretes + Contas/Vencimentos de Finanças
   const unifiedItems = useMemo<UnifiedAgendaItem[]>(() => {
     const list: UnifiedAgendaItem[] = [];
 
@@ -149,12 +161,73 @@ export function AgendaPage() {
       });
     }
 
+    // Projeta vencimentos de Finanças diretamente da store (Minhas Contas + Cartão + Mãe)
+    const calMonthKey = formatMonthKey(calYear, calMonth + 1);
+    const monthsToProject = new Set<string>([
+      addMonths(calMonthKey, -1),
+      calMonthKey,
+      addMonths(calMonthKey, 1),
+      getCurrentMonthKey(),
+      addMonths(getCurrentMonthKey(), 1),
+      selectedDate.slice(0, 7),
+    ]);
+
+    for (const monthKey of monthsToProject) {
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) continue;
+      const [yStr, mStr] = monthKey.split('-');
+      const year = Number(yStr);
+      const month = Number(mStr);
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const projected = getExpensesForMonth(
+        data.finance.expenses,
+        monthKey,
+        data.finance.statuses
+      );
+
+      for (const exp of projected) {
+        const dueDay = Math.min(exp.diaVencimento ?? 1, daysInMonth);
+        const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(dueDay).padStart(2, '0')}`;
+        const groupLabel =
+          exp.tipo === 'cartao'
+            ? 'Cartão'
+            : exp.responsavel === 'Mãe'
+              ? 'Contas da Mãe'
+              : 'Minhas Contas';
+
+        list.push({
+          key: `fin-${exp.id}-${monthKey}`,
+          origin: 'financas',
+          originLabel: 'Finanças',
+          id: exp.id,
+          title: exp.nome,
+          date: dateStr,
+          startTime: '',
+          endTime: '',
+          allDay: true,
+          category: groupLabel,
+          financeAmount: exp.valor,
+          financePaid: exp.pago,
+          financeGroup: groupLabel,
+          financeCycle: exp.parcelaLabel,
+        });
+      }
+    }
+
     return list.sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
       return (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
     });
-  }, [data.calendarEvents, data.academicActivities, data.reminders]);
+  }, [
+    data.calendarEvents,
+    data.academicActivities,
+    data.reminders,
+    data.finance.expenses,
+    data.finance.statuses,
+    calYear,
+    calMonth,
+    selectedDate,
+  ]);
 
   const filteredItems = useMemo(() => {
     return unifiedItems.filter((item) => {
@@ -259,6 +332,8 @@ export function AgendaPage() {
       setModalOpen(true);
     } else if (item.origin === 'faculdade') {
       navigate('/faculdade');
+    } else if (item.origin === 'financas') {
+      navigate('/financeiro');
     } else {
       navigate('/lembretes');
     }
@@ -305,6 +380,7 @@ export function AgendaPage() {
   const getOriginDotColor = (origin: UnifiedAgendaItem['origin']) => {
     if (origin === 'agenda') return 'var(--text-primary)';
     if (origin === 'faculdade') return 'var(--status-success)';
+    if (origin === 'financas') return 'var(--accent-bronze)';
     return 'var(--status-danger)';
   };
 
@@ -338,12 +414,24 @@ export function AgendaPage() {
             flexWrap: 'wrap',
           }}
         >
-          <strong className="sensitive-text" style={{ fontSize: '0.92rem' }}>
-            {item.title}
+          <strong style={{ fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {item.origin === 'financas' && <Wallet size={14} color="var(--accent-bronze)" />}
+            <span>{item.title}</span>
           </strong>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {item.origin === 'financas' && item.financeAmount != null && (
+              <strong className="fin-num" style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                {formatCurrency(item.financeAmount)}
+              </strong>
+            )}
             <span className={`badge ${originBadgeClass}`}>{item.originLabel}</span>
-            {item.category !== item.originLabel && <span className="badge">{item.category}</span>}
+            {item.origin === 'financas' ? (
+              <span className={`badge ${item.financePaid ? 'badge-success' : 'badge-danger'}`}>
+                {item.financePaid ? 'Pago' : 'Pendente'}
+              </span>
+            ) : (
+              item.category !== item.originLabel && <span className="badge">{item.category}</span>
+            )}
           </div>
         </div>
 
@@ -359,14 +447,16 @@ export function AgendaPage() {
           }}
         >
           <span>
-            {item.allDay
-              ? 'Dia inteiro / sem horário'
-              : item.endTime
-                ? `${item.startTime} – ${item.endTime}`
-                : item.startTime}
+            {item.origin === 'financas'
+              ? `${item.financeGroup || 'Finanças'}${item.financeCycle ? ` · ${item.financeCycle}` : ''}`
+              : item.allDay
+                ? 'Dia inteiro / sem horário'
+                : item.endTime
+                  ? `${item.startTime} – ${item.endTime}`
+                  : item.startTime}
           </span>
           {item.location && (
-            <span className="sensitive-text" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <MapPin size={13} />
               {item.location}
             </span>
@@ -402,7 +492,7 @@ export function AgendaPage() {
         <div>
           <h1 className="module-title">Agenda</h1>
           <p className="module-subtitle">
-            Calendário unificado: Compromissos, Faculdade e Lembretes com data marcada
+            Calendário unificado: Compromissos, Faculdade, Lembretes e Vencimentos de Finanças
           </p>
         </div>
 
@@ -480,6 +570,7 @@ export function AgendaPage() {
         >
           <option value="todas">Todas as origens</option>
           <option value="agenda">Compromissos</option>
+          <option value="financas">Finanças</option>
           <option value="faculdade">Faculdade</option>
           <option value="lembretes">Lembretes</option>
         </select>
@@ -611,6 +702,10 @@ export function AgendaPage() {
                 Compromisso
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: 'var(--accent-bronze)' }} />
+                Finanças
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <span style={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: 'var(--status-success)' }} />
                 Faculdade
               </span>
@@ -650,7 +745,7 @@ export function AgendaPage() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                Nenhum compromisso, atividade acadêmica ou lembrete neste dia.
+                Nenhum compromisso, vencimento financeiro, atividade acadêmica ou lembrete neste dia.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

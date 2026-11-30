@@ -1,61 +1,61 @@
 /* ==========================================================================
-   MERIDIAN — IDENTIDADE AUTORAL MARFIM EDITORIAL & OBSIDIANA BRONZE (AMAPÁ)
+   MERIDIAN — BRANCO FOSCO EDITORIAL & GRAFITE PROFUNDO (ACENTO BRONZE FOSCO)
    ========================================================================== */
 
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
 
-  /* Superfícies — Modo Claro (Marfim Editorial) */
-  --bg-canvas: #F2EFE9;
-  --bg-surface: #FAF8F5;
-  --bg-surface-glass: rgba(250, 248, 245, 0.82);
-  --bg-elevated: #EAE4D9;
-  --bg-header: rgba(242, 239, 233, 0.86);
-  --bg-dock: rgba(250, 248, 245, 0.90);
-  --bg-overlay: rgba(24, 25, 28, 0.44);
-  --emblem-cutout: #F2EFE9;
+  /* Superfícies — Modo Claro (Branco Fosco Puro, Zero Amarelado) */
+  --bg-canvas: #FAFAFA;
+  --bg-surface: #FFFFFF;
+  --bg-surface-glass: rgba(255, 255, 255, 0.90);
+  --bg-elevated: #F2F3F5;
+  --bg-header: rgba(250, 250, 250, 0.92);
+  --bg-dock: rgba(255, 255, 255, 0.94);
+  --bg-overlay: rgba(20, 21, 24, 0.42);
+  --emblem-cutout: #FAFAFA;
 
-  /* Bordas Finas em Bronze Fosco */
-  --border-subtle: rgba(179, 146, 93, 0.22);
-  --border-strong: rgba(179, 146, 93, 0.40);
-  --border-focus: rgba(154, 123, 72, 0.65);
+  /* Bordas Finas e Nítidas (Flat Matte Finish) */
+  --border-subtle: rgba(17, 19, 24, 0.08);
+  --border-strong: rgba(17, 19, 24, 0.14);
+  --border-focus: rgba(179, 146, 93, 0.62);
 
-  /* Assinatura em Bronze / Ouro Fosco */
+  /* Acento Pontual em Bronze Fosco (sem tingir o fundo) */
   --accent-bronze: #B3925D;
   --accent-bronze-active: #9A7B48;
-  --accent-bronze-subtle: rgba(179, 146, 93, 0.12);
+  --accent-bronze-subtle: rgba(179, 146, 93, 0.10);
 
-  /* Sombras Difusas Elegantes */
-  --shadow-card: 0 1px 2px rgba(24, 25, 28, 0.03), 0 10px 26px -18px rgba(92, 72, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --shadow-card-hover: 0 4px 14px -4px rgba(92, 72, 42, 0.12), 0 16px 34px -18px rgba(92, 72, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  --shadow-dock: 0 14px 36px -12px rgba(24, 25, 28, 0.18), 0 1px 3px rgba(179, 146, 93, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --shadow-sphere: 0 10px 26px -8px rgba(154, 123, 72, 0.42);
+  /* Acabamento Flat Matte — Zero Sombras Brilhantes ou Pesadas */
+  --shadow-card: none;
+  --shadow-card-hover: 0 2px 10px rgba(17, 19, 24, 0.045);
+  --shadow-dock: 0 8px 24px -8px rgba(17, 19, 24, 0.12), 0 1px 3px rgba(17, 19, 24, 0.06);
+  --shadow-sphere: 0 6px 16px -4px rgba(17, 19, 24, 0.18);
 
-  /* Tipografia */
-  --text-primary: #18191C;
-  --text-secondary: #5E6068;
-  --text-muted: #88857D;
+  /* Tipografia Grafite Fosco & Cinza Neutro */
+  --text-primary: #141518;
+  --text-secondary: #636872;
+  --text-muted: #8C919C;
 
   /* Ação Primária */
-  --btn-primary-bg: #18191C;
-  --btn-primary-hover: #2C2E33;
-  --btn-primary-text: #FAF8F5;
-  --pill-active-bg: rgba(179, 146, 93, 0.16);
-  --pill-hover-bg: rgba(179, 146, 93, 0.08);
+  --btn-primary-bg: #141518;
+  --btn-primary-hover: #262930;
+  --btn-primary-text: #FFFFFF;
+  --pill-active-bg: rgba(17, 19, 24, 0.065);
+  --pill-hover-bg: rgba(17, 19, 24, 0.035);
 
   /* Estados Semânticos Discretos */
   --status-success: #166534;
-  --status-success-bg: #E6F4EC;
-  --status-success-border: rgba(22, 101, 52, 0.18);
+  --status-success-bg: #EDF7F1;
+  --status-success-border: rgba(22, 101, 52, 0.16);
 
   --status-danger: #B91C1C;
-  --status-danger-bg: #FDECEC;
-  --status-danger-border: rgba(185, 28, 28, 0.18);
+  --status-danger-bg: #FDF0F0;
+  --status-danger-border: rgba(185, 28, 28, 0.16);
 
   --status-warning: #9A6700;
-  --status-warning-bg: #FBF3E2;
-  --status-warning-border: rgba(179, 146, 93, 0.34);
+  --status-warning-bg: #FBF5E8;
+  --status-warning-border: rgba(179, 146, 93, 0.30);
 
   /* Geometria e Tipografia */
   --radius-sm: 10px;
@@ -72,43 +72,43 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  /* Superfícies — Modo Escuro (Obsidiana e Bronze) */
-  --bg-canvas: #0F1012;
-  --bg-surface: #17191D;
-  --bg-surface-glass: rgba(23, 25, 29, 0.84);
-  --bg-elevated: #1F2228;
-  --bg-header: rgba(15, 16, 18, 0.86);
-  --bg-dock: rgba(23, 25, 29, 0.90);
+  /* Superfícies — Modo Escuro (Grafite Fosco Profundo & Bronze Fosco) */
+  --bg-canvas: #0E1013;
+  --bg-surface: #16191E;
+  --bg-surface-glass: rgba(22, 25, 30, 0.88);
+  --bg-elevated: #1E2229;
+  --bg-header: rgba(14, 16, 19, 0.90);
+  --bg-dock: rgba(22, 25, 30, 0.94);
   --bg-overlay: rgba(5, 6, 8, 0.76);
-  --emblem-cutout: #0F1012;
+  --emblem-cutout: #0E1013;
 
-  /* Bordas Finas em Bronze Fosco */
-  --border-subtle: rgba(179, 146, 93, 0.20);
-  --border-strong: rgba(197, 164, 109, 0.36);
-  --border-focus: rgba(197, 164, 109, 0.65);
+  /* Bordas Finas Neutras */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --border-focus: rgba(197, 164, 109, 0.62);
 
-  /* Assinatura em Bronze Fosco */
+  /* Acento em Bronze Fosco */
   --accent-bronze: #C5A46D;
   --accent-bronze-active: #D5B57E;
-  --accent-bronze-subtle: rgba(197, 164, 109, 0.14);
+  --accent-bronze-subtle: rgba(197, 164, 109, 0.13);
 
-  /* Sombras Sutis */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.38), 0 14px 30px -18px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(197, 164, 109, 0.08);
-  --shadow-card-hover: 0 6px 18px -6px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(197, 164, 109, 0.14);
-  --shadow-dock: 0 18px 48px -10px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(197, 164, 109, 0.12);
-  --shadow-sphere: 0 12px 30px -8px rgba(0, 0, 0, 0.82);
+  /* Acabamento Fosco Escuro */
+  --shadow-card: none;
+  --shadow-card-hover: 0 4px 16px rgba(0, 0, 0, 0.32);
+  --shadow-dock: 0 14px 36px -10px rgba(0, 0, 0, 0.72), 0 1px 3px rgba(0, 0, 0, 0.40);
+  --shadow-sphere: 0 10px 24px -8px rgba(0, 0, 0, 0.68);
 
   /* Tipografia */
-  --text-primary: #F2EFE9;
-  --text-secondary: #A6A39B;
-  --text-muted: #76746E;
+  --text-primary: #F3F4F6;
+  --text-secondary: #9CA3AF;
+  --text-muted: #6B7280;
 
   /* Ação Primária */
   --btn-primary-bg: #C5A46D;
   --btn-primary-hover: #D5B57E;
-  --btn-primary-text: #0F1012;
-  --pill-active-bg: rgba(197, 164, 109, 0.18);
-  --pill-hover-bg: rgba(197, 164, 109, 0.09);
+  --btn-primary-text: #0E1013;
+  --pill-active-bg: rgba(255, 255, 255, 0.08);
+  --pill-hover-bg: rgba(255, 255, 255, 0.045);
 
   /* Estados Semânticos Discretos */
   --status-success: #6EE7B7;

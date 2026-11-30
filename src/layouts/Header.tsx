@@ -113,7 +113,7 @@ export function Header() {
             onClick={() => navigate('/')}
             aria-label="Meridian — Ir para o início"
           >
-            <MeridianLogo size={34} />
+            <MeridianLogo size={38} />
           </button>
 
           {/* Direita: Tema e Configurações */}

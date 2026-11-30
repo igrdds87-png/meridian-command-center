@@ -23,6 +23,7 @@ export function MeridianEmblem({
       height={size}
       viewBox="0 0 120 120"
       fill="none"
+      shapeRendering="geometricPrecision"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
       style={{ flexShrink: 0, display: 'block' }}
@@ -125,7 +126,7 @@ export function MeridianLogo({
         flexDirection: stacked ? 'column' : 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: stacked ? 10 : 10,
+        gap: stacked ? 12 : 12,
       }}
     >
       <MeridianEmblem size={size} color={color} />
@@ -134,12 +135,12 @@ export function MeridianLogo({
         <span
           style={{
             fontFamily: "Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif",
-            fontSize: stacked ? '1.3rem' : '1.12rem',
+            fontSize: stacked ? '1.34rem' : '1.16rem',
             fontWeight: 500,
-            letterSpacing: '0.22em',
+            letterSpacing: '0.26em',
             textTransform: 'uppercase',
             color: 'var(--text-primary)',
-            paddingLeft: stacked ? '0.22em' : '0.06em',
+            paddingLeft: stacked ? '0.26em' : '0.08em',
             lineHeight: 1,
           }}
         >

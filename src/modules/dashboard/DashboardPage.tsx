@@ -424,7 +424,7 @@ export function DashboardPage() {
                   ? `${agendaPreview.firstToday.time ? `${agendaPreview.firstToday.time} · ` : ''}${
                       agendaPreview.firstToday.title
                     }`
-                  : 'Dia livre · Compromissos, Faculdade e Lembretes unificados'}
+                  : 'Dia livre · Compromissos, Finanças, Faculdade e Lembretes unificados'}
               </div>
             </div>
 
