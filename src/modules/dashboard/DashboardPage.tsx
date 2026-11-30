@@ -1,20 +1,43 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  ArrowUpRight,
   Calendar,
   CheckSquare,
   ChevronRight,
-  Clock,
-  ExternalLink,
   GraduationCap,
+  HardDrive,
   Link2,
+  Mail,
+  Scale,
   Sparkles,
   Wallet,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { FINANCIAL_APP_URL } from '../../database/db';
 import { isSafeHttpsUrl } from '../../services/urlValidation';
-import { formatShortDatePtBr, getNowTimeStr, getTodayStr } from '../../utils/dates';
+import { formatShortDatePtBr, getNowTimeStr, getTodayStr, isDateOverdue } from '../../utils/dates';
+
+function formatQuickLabel(label: string): string {
+  const lower = label.trim().toLowerCase();
+  if (lower === 'google drive') return 'Drive';
+  if (lower.startsWith('cejusc')) return 'CEJUSC';
+  return label;
+}
+
+function renderQuickIcon(label: string) {
+  const lower = label.trim().toLowerCase();
+  if (lower.includes('e-mail') || lower.includes('email') || lower.includes('gmail')) {
+    return <Mail size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+  }
+  if (lower.includes('drive')) {
+    return <HardDrive size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+  }
+  if (lower.includes('cejusc')) {
+    return <Scale size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+  }
+  return <Link2 size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+}
 
 export function DashboardPage() {
   const { data } = useApp();
@@ -23,7 +46,7 @@ export function DashboardPage() {
   const today = getTodayStr();
   const nowTime = getNowTimeStr();
 
-  // Próximo compromisso ou prazo mais urgente (Agenda + Faculdade + Lembretes com data)
+  // Próximo compromisso ou prazo mais urgente
   const mostUrgent = useMemo(() => {
     const candidates: Array<{
       title: string;
@@ -80,10 +103,16 @@ export function DashboardPage() {
     return candidates[0] || null;
   }, [data.calendarEvents, data.academicActivities, data.reminders, today, nowTime]);
 
-  const pendingRemindersCount = useMemo(
-    () => data.reminders.filter((r) => !r.completed).length,
-    [data.reminders]
-  );
+  const { pendingRemindersCount, overdueRemindersCount } = useMemo(() => {
+    let pending = 0;
+    let overdue = 0;
+    for (const r of data.reminders) {
+      if (r.completed) continue;
+      pending += 1;
+      if (r.date && isDateOverdue(r.date, r.time)) overdue += 1;
+    }
+    return { pendingRemindersCount: pending, overdueRemindersCount: overdue };
+  }, [data.reminders]);
 
   const upcomingAcademicCount = useMemo(
     () =>
@@ -97,6 +126,20 @@ export function DashboardPage() {
     [data.academicActivities, today]
   );
 
+  const todayAgendaCount = useMemo(() => {
+    let total = 0;
+    for (const ev of data.calendarEvents) {
+      if (ev.date === today) total += 1;
+    }
+    for (const act of data.academicActivities) {
+      if (act.status !== 'Cancelado' && act.date === today) total += 1;
+    }
+    for (const rem of data.reminders) {
+      if (!rem.completed && rem.date === today) total += 1;
+    }
+    return total;
+  }, [data.calendarEvents, data.academicActivities, data.reminders, today]);
+
   const assistantUrl = data.userPreferences.assistantUrl;
   const hasAssistantUrl = isSafeHttpsUrl(assistantUrl);
   const visibleQuickLinks = useMemo(
@@ -106,198 +149,180 @@ export function DashboardPage() {
 
   return (
     <div>
-      {/* Resumo Editorial Enxuto — apenas o próximo item urgente + pílulas rápidas clicáveis */}
-      <section aria-label="Resumo rápido" style={{ marginBottom: 28 }}>
-        <div className="card editorial-summary-bar">
+      {/* 1. CARD PRINCIPAL DE STATUS — FOCO IMEDIATO */}
+      <section aria-label="Foco imediato">
+        <div className="hero-focus-card">
           <button
             type="button"
-            className="editorial-summary-focus"
+            className="hero-focus-top"
             onClick={() => navigate(mostUrgent ? mostUrgent.route : '/agenda')}
           >
-            <span className="editorial-summary-icon">
-              <Clock size={16} />
-            </span>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div className="editorial-summary-eyebrow">
-                {mostUrgent ? `Próximo · ${mostUrgent.origin}` : 'Próximo compromisso ou prazo'}
+              <div className="hero-focus-eyebrow">
+                <span className={`hero-focus-dot ${mostUrgent ? 'urgent' : ''}`} aria-hidden="true" />
+                <span>{mostUrgent ? `Próximo · ${mostUrgent.origin}` : 'Status atual'}</span>
               </div>
-              <div className="editorial-summary-title sensitive-text">
+              <div className="hero-focus-title sensitive-text">
                 {mostUrgent ? mostUrgent.title : 'Agenda e prazos em dia'}
               </div>
-              {mostUrgent && (
-                <div className="editorial-summary-meta">
+            </div>
+
+            <div className="hero-focus-right">
+              {mostUrgent ? (
+                <span className="hero-focus-time-pill">
                   {formatShortDatePtBr(mostUrgent.date)}
                   {mostUrgent.time ? ` · ${mostUrgent.time}` : ''}
-                </div>
+                </span>
+              ) : (
+                <span className="badge badge-success">Livre</span>
               )}
+              <ChevronRight size={16} color="var(--text-muted)" />
             </div>
-            <ChevronRight size={16} color="var(--text-muted)" style={{ flexShrink: 0 }} />
           </button>
 
-          <div className="editorial-summary-pills">
+          <div className="hero-focus-footer">
             <button
               type="button"
-              className="summary-stat-pill"
+              className="hero-counter-pill"
               onClick={() => navigate('/lembretes')}
             >
-              <CheckSquare size={14} />
+              <CheckSquare size={13} strokeWidth={1.8} />
               <span>
                 <strong>{pendingRemindersCount}</strong>{' '}
-                {pendingRemindersCount === 1 ? 'lembrete' : 'lembretes'}
+                {pendingRemindersCount === 1 ? 'lembrete pendente' : 'lembretes pendentes'}
               </span>
             </button>
 
             <button
               type="button"
-              className="summary-stat-pill"
+              className="hero-counter-pill"
               onClick={() => navigate('/faculdade')}
             >
-              <GraduationCap size={14} />
+              <GraduationCap size={13} strokeWidth={1.8} />
               <span>
                 <strong>{upcomingAcademicCount}</strong>{' '}
-                {upcomingAcademicCount === 1 ? 'atividade' : 'atividades'}
+                {upcomingAcademicCount === 1 ? 'atividade próxima' : 'atividades próximas'}
               </span>
             </button>
           </div>
         </div>
       </section>
 
-      {/* Meus Aplicativos — Protagonismo visual (3+2 no Desktop / Lista compacta no Celular) */}
+      {/* 2. BENTO GRID ASSIMÉTRICO — MEUS APLICATIVOS */}
       <section aria-label="Meus aplicativos">
         <p className="section-label">Meus Aplicativos</p>
 
-        <div className="apps-grid-top">
-          {/* Card 1: Assistente */}
+        {/* Linha 1: Destaque Duplo — Sistemas Externos (2 colunas no celular e desktop) */}
+        <div className="bento-external-grid">
           {hasAssistantUrl ? (
             <a
               href={assistantUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="card-interactive app-module-card"
+              className="bento-card bento-card-featured"
             >
-              <div className="app-card-top">
-                <span className="app-card-icon">
-                  <Sparkles size={20} />
+              <div className="bento-card-head">
+                <span className="bento-icon-box">
+                  <Sparkles size={19} strokeWidth={1.7} />
                 </span>
-                <span className="app-card-mobile-trailing">
-                  <ExternalLink size={16} />
+                <span className="bento-trailing" aria-hidden="true">
+                  <ArrowUpRight size={17} strokeWidth={1.75} />
                 </span>
               </div>
-              <div className="app-card-body">
-                <span className="app-card-title">Assistente</span>
-                <span className="app-card-desc">Acesso direto ao assistente independente</span>
-              </div>
+              <span className="bento-card-title">Assistente</span>
             </a>
           ) : (
             <button
               type="button"
-              className="card-interactive app-module-card"
+              className="bento-card bento-card-featured"
               onClick={() => navigate('/configuracoes')}
             >
-              <div className="app-card-top">
-                <span className="app-card-icon">
-                  <Sparkles size={20} />
+              <div className="bento-card-head">
+                <span className="bento-icon-box">
+                  <Sparkles size={19} strokeWidth={1.7} />
                 </span>
-                <span className="app-card-mobile-trailing">
-                  <span className="badge">Não configurado</span>
+                <span className="bento-trailing">
+                  <span className="bento-subtle-dot" aria-hidden="true" />
+                  <span>Configurar</span>
                 </span>
               </div>
-              <div className="app-card-body">
-                <span className="app-card-title">Assistente</span>
-                <span className="app-card-desc">Definir endereço nas Configurações</span>
-              </div>
+              <span className="bento-card-title">Assistente</span>
             </button>
           )}
 
-          {/* Card 2: Financeiro */}
           <a
             href={FINANCIAL_APP_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="card-interactive app-module-card"
+            className="bento-card bento-card-featured"
           >
-            <div className="app-card-top">
-              <span className="app-card-icon">
-                <Wallet size={20} />
+            <div className="bento-card-head">
+              <span className="bento-icon-box">
+                <Wallet size={19} strokeWidth={1.7} />
               </span>
-              <span className="app-card-mobile-trailing">
-                <ExternalLink size={16} />
+              <span className="bento-trailing" aria-hidden="true">
+                <ArrowUpRight size={17} strokeWidth={1.75} />
               </span>
             </div>
-            <div className="app-card-body">
-              <span className="app-card-title">Financeiro</span>
-              <span className="app-card-desc">Controle mensal de contas e despesas</span>
-            </div>
+            <span className="bento-card-title">Financeiro</span>
           </a>
-
-          {/* Card 3: Faculdade */}
-          <button
-            type="button"
-            className="card-interactive app-module-card"
-            onClick={() => navigate('/faculdade')}
-          >
-            <div className="app-card-top">
-              <span className="app-card-icon">
-                <GraduationCap size={20} />
-              </span>
-              <span className="app-card-mobile-trailing">
-                <ChevronRight size={17} />
-              </span>
-            </div>
-            <div className="app-card-body">
-              <span className="app-card-title">Faculdade</span>
-              <span className="app-card-desc">Disciplinas, prazos, calendário e PDF oficial</span>
-            </div>
-          </button>
         </div>
 
-        <div className="apps-grid-bottom">
-          {/* Card 4: Lembretes */}
+        {/* Linha 2: Módulos Internos (3 cols desktop / 2+1 largo mobile) */}
+        <div className="bento-internal-grid">
           <button
             type="button"
-            className="card-interactive app-module-card"
-            onClick={() => navigate('/lembretes')}
+            className="bento-card"
+            onClick={() => navigate('/faculdade')}
           >
-            <div className="app-card-top">
-              <span className="app-card-icon">
-                <CheckSquare size={20} />
+            <div className="bento-card-head">
+              <span className="bento-icon-box">
+                <GraduationCap size={19} strokeWidth={1.7} />
               </span>
-              <span className="app-card-mobile-trailing">
-                {pendingRemindersCount > 0 && (
-                  <span className="badge badge-danger">{pendingRemindersCount}</span>
-                )}
-                <ChevronRight size={17} />
-              </span>
+              {upcomingAcademicCount > 0 && (
+                <span className="bento-count-badge">{upcomingAcademicCount}</span>
+              )}
             </div>
-            <div className="app-card-body">
-              <span className="app-card-title">Lembretes</span>
-              <span className="app-card-desc">Listas personalizadas e repetições flexíveis</span>
-            </div>
+            <span className="bento-card-title">Faculdade</span>
           </button>
 
-          {/* Card 5: Agenda */}
           <button
             type="button"
-            className="card-interactive app-module-card"
+            className="bento-card"
+            onClick={() => navigate('/lembretes')}
+          >
+            <div className="bento-card-head">
+              <span className="bento-icon-box">
+                <CheckSquare size={19} strokeWidth={1.7} />
+              </span>
+              {pendingRemindersCount > 0 && (
+                <span className={`bento-count-badge ${overdueRemindersCount > 0 ? 'danger' : ''}`}>
+                  {pendingRemindersCount}
+                </span>
+              )}
+            </div>
+            <span className="bento-card-title">Lembretes</span>
+          </button>
+
+          <button
+            type="button"
+            className="bento-card"
             onClick={() => navigate('/agenda')}
           >
-            <div className="app-card-top">
-              <span className="app-card-icon">
-                <Calendar size={20} />
+            <div className="bento-card-head">
+              <span className="bento-icon-box">
+                <Calendar size={19} strokeWidth={1.7} />
               </span>
-              <span className="app-card-mobile-trailing">
-                <ChevronRight size={17} />
-              </span>
+              {todayAgendaCount > 0 && (
+                <span className="bento-count-badge">{todayAgendaCount}</span>
+              )}
             </div>
-            <div className="app-card-body">
-              <span className="app-card-title">Agenda</span>
-              <span className="app-card-desc">Calendário mensal unificado de toda a rotina</span>
-            </div>
+            <span className="bento-card-title">Agenda</span>
           </button>
         </div>
       </section>
 
-      {/* Acesso Rápido */}
+      {/* 3. ACESSO RÁPIDO PERFEITAMENTE ENCAIXADO (SEM CORTES E SEM SCROLLBAR) */}
       <section aria-label="Acesso rápido">
         <div
           style={{
@@ -313,16 +338,22 @@ export function DashboardPage() {
           <button
             type="button"
             className="btn btn-ghost"
-            style={{ minHeight: 32, padding: '0 8px', fontSize: '0.76rem' }}
+            style={{ minHeight: 30, padding: '0 6px', fontSize: '0.75rem' }}
             onClick={() => navigate('/configuracoes')}
           >
             Personalizar
           </button>
         </div>
 
-        <div className="quick-links-strip">
+        <div
+          className="quick-links-grid"
+          style={{
+            gridTemplateColumns: `repeat(${Math.min(Math.max(visibleQuickLinks.length, 1), 3)}, minmax(0, 1fr))`,
+          }}
+        >
           {visibleQuickLinks.map((link) => {
             const valid = isSafeHttpsUrl(link.url);
+            const shortLabel = formatQuickLabel(link.label);
             if (valid) {
               return (
                 <a
@@ -330,11 +361,11 @@ export function DashboardPage() {
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="quick-chip"
+                  className="quick-tile"
+                  title={link.label}
                 >
-                  <Link2 size={14} color="var(--text-secondary)" />
-                  <span>{link.label}</span>
-                  <ExternalLink size={13} color="var(--text-muted)" />
+                  {renderQuickIcon(link.label)}
+                  <span className="quick-tile-label">{shortLabel}</span>
                 </a>
               );
             }
@@ -342,15 +373,13 @@ export function DashboardPage() {
               <button
                 key={link.id}
                 type="button"
-                className="quick-chip pending"
+                className="quick-tile"
+                style={{ borderStyle: 'dashed', color: 'var(--text-secondary)' }}
                 onClick={() => navigate('/configuracoes')}
                 title="Configurar URL nas Configurações"
               >
-                <Link2 size={14} color="var(--text-muted)" />
-                <span>{link.label}</span>
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  Definir URL
-                </span>
+                {renderQuickIcon(link.label)}
+                <span className="quick-tile-label">{shortLabel}</span>
               </button>
             );
           })}

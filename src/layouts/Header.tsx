@@ -18,7 +18,7 @@ export function Header() {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 15_000);
+    const id = window.setInterval(() => setNow(new Date()), 10_000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -28,37 +28,38 @@ export function Header() {
   const isSettings = location.pathname === '/configuracoes';
 
   const renderThemeIcon = () => {
-    if (themePref === 'dark') return <Moon size={17} strokeWidth={1.65} />;
-    if (themePref === 'light') return <Sun size={17} strokeWidth={1.65} />;
-    return <Monitor size={17} strokeWidth={1.65} />;
+    if (themePref === 'dark') return <Moon size={17} strokeWidth={1.6} />;
+    if (themePref === 'light') return <Sun size={17} strokeWidth={1.6} />;
+    return <Monitor size={17} strokeWidth={1.6} />;
   };
 
   return (
     <header className="meridian-header">
       <div className="meridian-header-inner">
-        {/* Linha superior: Privacidade/PIN à esquerda | Logotipo oficial centralizado | Tema/Config à direita */}
+        {/* Topo Limpo: Ícones sem círculos cinzas + MERIDIAN centralizado */}
         <div className="meridian-header-top">
           <div className="meridian-header-left">
             <button
               type="button"
-              className={`icon-btn ${privacyMode ? 'active' : ''}`}
+              className={`icon-btn header-bare-btn ${privacyMode ? 'active' : ''}`}
               onClick={togglePrivacyMode}
               title={privacyMode ? 'Desativar Modo Discrição' : 'Ativar Modo Discrição'}
               aria-label={privacyMode ? 'Desativar Modo Discrição' : 'Ativar Modo Discrição'}
               aria-pressed={privacyMode}
             >
-              {privacyMode ? <EyeOff size={17} strokeWidth={1.65} /> : <Eye size={17} strokeWidth={1.65} />}
+              {privacyMode ? <EyeOff size={17} strokeWidth={1.6} /> : <Eye size={17} strokeWidth={1.6} />}
+              {privacyMode && <span className="header-bare-dot" aria-hidden="true" />}
             </button>
 
             {pinActive && (
               <button
                 type="button"
-                className="icon-btn"
+                className="icon-btn header-bare-btn"
                 onClick={lockNow}
                 title="Bloquear Tela"
                 aria-label="Bloquear Tela"
               >
-                <Lock size={17} strokeWidth={1.65} />
+                <Lock size={17} strokeWidth={1.6} />
               </button>
             )}
           </div>
@@ -75,7 +76,7 @@ export function Header() {
           <div className="meridian-header-right">
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn header-bare-btn"
               onClick={cycleTheme}
               title={THEME_TITLES[themePref]}
               aria-label={THEME_TITLES[themePref]}
@@ -85,25 +86,26 @@ export function Header() {
 
             <button
               type="button"
-              className={`icon-btn ${isSettings ? 'active' : ''}`}
+              className={`icon-btn header-bare-btn ${isSettings ? 'active' : ''}`}
               onClick={() => navigate('/configuracoes')}
               title="Configurações"
               aria-label="Configurações"
             >
-              <Settings size={17} strokeWidth={1.65} />
+              <Settings size={17} strokeWidth={1.6} />
+              {isSettings && <span className="header-bare-dot" aria-hidden="true" />}
             </button>
           </div>
         </div>
 
-        {/* Pílula compacta centralizada: Boas-vindas • Data • Hora local HH:mm */}
-        <div className="meridian-greeting-row">
-          <div className="meridian-greeting-pill">
-            <strong>Bem-vindo, Senhor Igor</strong>
-            <span aria-hidden="true">•</span>
+        {/* Faixa Editorial de Cockpit: Saudação + Data + Horário Tabular com Pulso */}
+        <div className="cockpit-meta-strip">
+          <div className="cockpit-greeting">Bem-vindo, Senhor Igor</div>
+          <div className="cockpit-clock-line">
             <span>{dateLabel}</span>
-            <span aria-hidden="true">•</span>
-            <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500, color: 'var(--text-primary)' }}>
-              {timeLabel}
+            <span aria-hidden="true">·</span>
+            <span className="cockpit-time">
+              <span className="cockpit-pulse-dot" aria-hidden="true" />
+              <span>{timeLabel}</span>
             </span>
           </div>
         </div>

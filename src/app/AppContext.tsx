@@ -113,7 +113,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       document.documentElement.dataset.theme = mode;
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) {
-        meta.setAttribute('content', mode === 'dark' ? '#0E1013' : '#F6F7F9');
+        meta.setAttribute('content', mode === 'dark' ? '#0B0D10' : '#F5F6F8');
       }
     };
 
