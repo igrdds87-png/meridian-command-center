@@ -1,5 +1,6 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './AppContext';
+import { MeridianIntroSplash } from '../components/MeridianIntroSplash';
 import { PinLockOverlay } from '../components/PinLockOverlay';
 import { AppShell } from '../layouts/AppShell';
 import { AgendaPage } from '../modules/agenda/AgendaPage';
@@ -10,40 +11,42 @@ import { RemindersPage } from '../modules/reminders/RemindersPage';
 import { SettingsPage } from '../modules/settings/SettingsPage';
 
 function AppRoutes() {
-  const { ready } = useApp();
-
-  if (!ready) {
-    return (
-      <div
-        style={{
-          minHeight: '100dvh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: 'var(--bg-canvas)',
-          color: 'var(--text-secondary)',
-          fontSize: '0.88rem',
-        }}
-      >
-        Carregando Meridian...
-      </div>
-    );
-  }
+  const { ready, introActive, introRunId, finishIntro } = useApp();
 
   return (
     <>
-      <PinLockOverlay />
-      <AppShell>
-        <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/financeiro" element={<FinancePage />} />
-          <Route path="/faculdade" element={<FacultyPage />} />
-          <Route path="/lembretes" element={<RemindersPage />} />
-          <Route path="/agenda" element={<AgendaPage />} />
-          <Route path="/configuracoes" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </AppShell>
+      {introActive && <MeridianIntroSplash key={introRunId} onFinish={finishIntro} />}
+
+      {!ready ? (
+        <div
+          style={{
+            minHeight: '100dvh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'var(--bg-canvas)',
+            color: 'var(--text-secondary)',
+            fontSize: '0.88rem',
+          }}
+        >
+          Carregando Meridian...
+        </div>
+      ) : (
+        <>
+          <PinLockOverlay />
+          <AppShell>
+            <Routes>
+              <Route path="/" element={<DashboardPage />} />
+              <Route path="/financeiro" element={<FinancePage />} />
+              <Route path="/faculdade" element={<FacultyPage />} />
+              <Route path="/lembretes" element={<RemindersPage />} />
+              <Route path="/agenda" element={<AgendaPage />} />
+              <Route path="/configuracoes" element={<SettingsPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </AppShell>
+        </>
+      )}
     </>
   );
 }

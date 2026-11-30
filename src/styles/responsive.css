@@ -1629,3 +1629,144 @@
     display: inline;
   }
 }
+
+/* ==========================================================================
+   ABERTURA CINEMATOGRÁFICA MERIDIAN (5.0s · IMAX 70mm + PANAVISION FLARE)
+   ========================================================================== */
+.meridian-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background-color: #000000;
+  overflow: hidden;
+  user-select: none;
+  opacity: 1;
+  transition: opacity 540ms cubic-bezier(0.22, 1, 0.36, 1);
+  --emblem-cutout: #000000;
+}
+
+.meridian-intro-overlay.fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.meridian-intro-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.meridian-intro-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.meridian-intro-emblem {
+  filter: drop-shadow(0 0 18px rgba(201, 166, 107, 0.42));
+  will-change: transform, opacity;
+}
+
+.meridian-intro-monolith {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  will-change: transform, opacity, filter;
+}
+
+.meridian-intro-wordmark {
+  font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif;
+  font-size: clamp(2.2rem, 7.6vw, 5.4rem);
+  font-weight: 500;
+  letter-spacing: 0.34em;
+  padding-left: 0.34em;
+  line-height: 1;
+  text-transform: uppercase;
+  /* Textura metálica de tungstênio escovado + filetes dourados + rim light âmbar */
+  background-image: linear-gradient(
+    112deg,
+    #2b2d34 0%,
+    #525661 18%,
+    #d8b473 36%,
+    #fff4dd 48%,
+    #c59c57 58%,
+    #3d414b 76%,
+    #1c1e24 100%
+  );
+  background-size: 230% 100%;
+  background-position: 50% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 18px 34px rgba(0, 0, 0, 0.92))
+    drop-shadow(0 0 22px rgba(212, 166, 84, 0.24));
+}
+
+.meridian-intro-inlay-line {
+  width: min(44vw, 240px);
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(201, 166, 107, 0) 0%,
+    rgba(201, 166, 107, 0.68) 50%,
+    rgba(201, 166, 107, 0) 100%
+  );
+}
+
+.meridian-intro-controls {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.meridian-intro-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 166, 107, 0.28);
+  background-color: rgba(12, 13, 16, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(242, 239, 233, 0.86);
+  font-size: 0.74rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.meridian-intro-btn:hover {
+  border-color: rgba(201, 166, 107, 0.65);
+  background-color: rgba(24, 26, 32, 0.85);
+  color: #ffffff;
+}
+
+.meridian-intro-audio-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(201, 166, 107, 0.65);
+}

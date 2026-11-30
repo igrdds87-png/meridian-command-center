@@ -15,6 +15,7 @@ import {
   KeyRound,
   Link2,
   Lock,
+  Play,
   Plus,
   RefreshCw,
   Shield,
@@ -71,6 +72,9 @@ export function SettingsPage() {
     cloudError: contextCloudError,
     refreshCloudMeta,
     syncCloudNow,
+    introEnabled,
+    setIntroEnabled,
+    replayIntro,
   } = useApp();
   const navigate = useNavigate();
 
@@ -772,6 +776,67 @@ export function SettingsPage() {
                 </label>
               </div>
             )}
+          </div>
+        </div>
+      </section>
+
+      {/* 2B. ABERTURA CINEMATOGRÁFICA (5s · IMAX 70mm + WEB AUDIO API) */}
+      <section className="card" style={{ padding: 20 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 4 }}>
+              <Play size={16} color="var(--accent-bronze)" />
+              <h2 style={{ margin: 0, fontSize: '1rem' }}>Abertura Cinematográfica (5s)</h2>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              Identidade visual 70mm com trilha em 3 camadas via Web Audio API (100% offline).
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 7,
+                fontSize: '0.82rem',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={introEnabled}
+                onChange={(e) => {
+                  setIntroEnabled(e.target.checked);
+                  showToast(
+                    e.target.checked
+                      ? 'Abertura cinematográfica ativada ao iniciar.'
+                      : 'Abertura automática desativada.',
+                    'info'
+                  );
+                }}
+              />
+              <span>Exibir ao abrir</span>
+            </label>
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ minHeight: 38, padding: '0 14px', fontSize: '0.82rem' }}
+              onClick={replayIntro}
+            >
+              <Play size={14} />
+              <span>Rever abertura (com som)</span>
+            </button>
           </div>
         </div>
       </section>

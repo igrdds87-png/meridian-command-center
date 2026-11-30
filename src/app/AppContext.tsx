@@ -21,6 +21,7 @@ import {
 const PRIVACY_UI_FLAG = 'meridian_cc_privacy_mode_v1';
 const LAST_ACTIVE_FLAG = 'meridian_cc_last_active_v1';
 const THEME_PREF_FLAG = 'meridian_cc_theme_pref_v1';
+const INTRO_ENABLED_FLAG = 'meridian_cc_intro_enabled_v1';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
@@ -63,6 +64,12 @@ interface AppContextValue {
   cloudError: string;
   refreshCloudMeta: () => void;
   syncCloudNow: (silent?: boolean) => Promise<void>;
+  introEnabled: boolean;
+  setIntroEnabled: (val: boolean) => void;
+  introActive: boolean;
+  introRunId: number;
+  replayIntro: () => void;
+  finishIntro: () => void;
 }
 
 const emptySnapshot: MeridianSnapshot = {
@@ -95,6 +102,16 @@ function resolveSystemTheme(): ResolvedTheme {
   return 'light';
 }
 
+function readStoredIntroEnabled(): boolean {
+  try {
+    const val = localStorage.getItem(INTRO_ENABLED_FLAG);
+    if (val === 'false') return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -115,6 +132,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     loadCloudSyncMeta().connected ? 'synced' : 'disconnected'
   );
   const [cloudError, setCloudError] = useState('');
+  const [introEnabled, setIntroEnabledState] = useState<boolean>(() => readStoredIntroEnabled());
+  const [introActive, setIntroActive] = useState<boolean>(() => readStoredIntroEnabled());
+  const [introRunId, setIntroRunId] = useState(1);
+
+  const setIntroEnabled = useCallback((val: boolean) => {
+    setIntroEnabledState(val);
+    try {
+      localStorage.setItem(INTRO_ENABLED_FLAG, val ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const replayIntro = useCallback(() => {
+    setIntroRunId((n) => n + 1);
+    setIntroActive(true);
+  }, []);
+
+  const finishIntro = useCallback(() => {
+    setIntroActive(false);
+  }, []);
 
   const lastActivityRef = useRef<number>(Date.now());
   const initialLockCheckedRef = useRef(false);
@@ -434,6 +472,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cloudError,
         refreshCloudMeta,
         syncCloudNow,
+        introEnabled,
+        setIntroEnabled,
+        introActive,
+        introRunId,
+        replayIntro,
+        finishIntro,
       }}
     >
       {children}
