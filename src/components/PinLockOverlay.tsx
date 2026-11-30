@@ -3,6 +3,7 @@ import { Delete, Fingerprint, Lock } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { verifyDeviceBiometric } from '../services/biometricService';
 import { verifyPinWithSalt } from '../services/cryptoService';
+import { primeIntroVideoForAudio } from './MeridianIntroSplash';
 import { MeridianLogo } from './MeridianLogo';
 
 export function PinLockOverlay() {
@@ -26,6 +27,7 @@ export function PinLockOverlay() {
 
   const handleBiometricUnlock = async () => {
     if (!pinCfg.biometricCredentialId || checking) return;
+    primeIntroVideoForAudio();
     setChecking(true);
     setError('');
     try {
@@ -46,6 +48,7 @@ export function PinLockOverlay() {
       setError('Digite seu PIN de 4 a 6 dígitos.');
       return;
     }
+    primeIntroVideoForAudio();
     setChecking(true);
     setError('');
     try {
