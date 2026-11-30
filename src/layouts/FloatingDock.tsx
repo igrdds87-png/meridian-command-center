@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Calendar, CheckSquare, GraduationCap, LayoutGrid, Plus } from 'lucide-react';
+import { Calendar, CheckSquare, GraduationCap, LayoutGrid, Plus, Wallet } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 
 const DOCK_TABS = [
   { to: '/', label: 'Início', icon: LayoutGrid, end: true },
+  { to: '/financeiro', label: 'Finanças', icon: Wallet, end: false },
   { to: '/faculdade', label: 'Faculdade', icon: GraduationCap, end: false },
   { to: '/lembretes', label: 'Lembretes', icon: CheckSquare, end: false },
   { to: '/agenda', label: 'Agenda', icon: Calendar, end: false },

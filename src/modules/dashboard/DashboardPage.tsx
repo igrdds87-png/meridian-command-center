@@ -187,13 +187,11 @@ export function DashboardPage() {
           </div>
 
           <div className="radar-meta">
-            {radarNext ? (
+            {radarNext && (
               <span className="radar-time-tag">
                 {formatShortDatePtBr(radarNext.date)}
                 {radarNext.time ? ` · ${radarNext.time}` : ''}
               </span>
-            ) : (
-              <span className="badge badge-success">Livre</span>
             )}
             <ChevronRight size={16} color="var(--text-muted)" />
           </div>
@@ -235,17 +233,6 @@ export function DashboardPage() {
             <span>Assistente</span>
             <ArrowUpRight size={13} color="var(--text-muted)" />
           </a>
-
-          {/* Financeiro (integrado na central em /financeiro) */}
-          <button
-            type="button"
-            className="command-pill command-pill-featured"
-            onClick={() => navigate('/financeiro')}
-          >
-            <Wallet size={15} strokeWidth={1.75} color="var(--accent-bronze)" />
-            <span>Financeiro</span>
-            <ChevronRight size={13} color="var(--text-muted)" />
-          </button>
 
           {/* Atalhos diretos configuráveis (E-mail, Google Drive, CEJUSC, etc.) */}
           {visibleQuickLinks.map((link) => {
@@ -292,7 +279,27 @@ export function DashboardPage() {
         <p className="section-label">Painéis de Fluxo</p>
 
         <div className="flow-stack">
-          {/* Fluxo 1: Faculdade */}
+          {/* Fluxo 1: Meridian Finanças (integrado dentro da Central de Comando) */}
+          <button type="button" className="flow-row" onClick={() => navigate('/financeiro')}>
+            <span className="flow-icon">
+              <Wallet size={19} strokeWidth={1.7} />
+            </span>
+
+            <div className="flow-body">
+              <div className="flow-title-line">
+                <span className="flow-title">Meridian Finanças</span>
+              </div>
+              <div className="flow-preview">
+                Controle financeiro mensal, contas, cartões e balanço pessoal
+              </div>
+            </div>
+
+            <div className="flow-trailing">
+              <ChevronRight size={17} color="var(--text-muted)" />
+            </div>
+          </button>
+
+          {/* Fluxo 2: Faculdade */}
           <button type="button" className="flow-row" onClick={() => navigate('/faculdade')}>
             <span className="flow-icon">
               <GraduationCap size={19} strokeWidth={1.7} />

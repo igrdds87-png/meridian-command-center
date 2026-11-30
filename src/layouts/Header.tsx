@@ -3,8 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Cloud,
   CloudAlert,
-  Eye,
-  EyeOff,
   Lock,
   Monitor,
   Moon,
@@ -27,8 +25,6 @@ export function Header() {
     data,
     themePref,
     cycleTheme,
-    privacyMode,
-    togglePrivacyMode,
     lockNow,
     cloudMeta,
     cloudStatus,
@@ -61,20 +57,8 @@ export function Header() {
     <header className="meridian-header">
       <div className="meridian-header-inner">
         <div className="meridian-header-top">
-          {/* Esquerda: Modo Discrição, Bloqueio e Status da Nuvem */}
+          {/* Esquerda: Bloqueio e Status da Nuvem */}
           <div className="meridian-header-left">
-            <button
-              type="button"
-              className={`icon-btn header-bare-btn ${privacyMode ? 'active' : ''}`}
-              onClick={togglePrivacyMode}
-              title={privacyMode ? 'Desativar Modo Discrição' : 'Ativar Modo Discrição'}
-              aria-label={privacyMode ? 'Desativar Modo Discrição' : 'Ativar Modo Discrição'}
-              aria-pressed={privacyMode}
-            >
-              {privacyMode ? <EyeOff size={17} strokeWidth={1.6} /> : <Eye size={17} strokeWidth={1.6} />}
-              {privacyMode && <span className="header-bare-dot" aria-hidden="true" />}
-            </button>
-
             {lockActive && (
               <button
                 type="button"
@@ -112,14 +96,14 @@ export function Header() {
             )}
           </div>
 
-          {/* Centro: Brasão Oficial + MERIDIAN + IA • AMAPÁ • BRASIL */}
+          {/* Centro: Brasão Oficial + MERIDIAN */}
           <button
             type="button"
             className="meridian-header-center"
             onClick={() => navigate('/')}
             aria-label="Meridian — Ir para o início"
           >
-            <MeridianLogo size={36} showSubtitle />
+            <MeridianLogo size={34} />
           </button>
 
           {/* Direita: Tema e Configurações */}

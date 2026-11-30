@@ -182,6 +182,52 @@
   padding: 24px 28px 116px;
 }
 
+.app-main-finance {
+  max-width: 1120px;
+  padding: 16px 24px 104px;
+}
+
+/* Módulo Meridian Finanças Embutido na Central */
+.finance-module-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.finance-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.finance-topbar-title {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+
+.finance-embed-shell {
+  width: 100%;
+  height: calc(100dvh - 235px);
+  min-height: 620px;
+  border-radius: var(--radius-bento);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.finance-embed-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background-color: transparent;
+}
+
 /* Botão Voltar Explícito */
 .back-nav-row {
   margin-bottom: 12px;
@@ -256,7 +302,7 @@
 }
 
 .radar-rail.clear {
-  background-color: var(--status-success);
+  background-color: var(--border-strong);
 }
 
 .radar-eyebrow {
@@ -842,6 +888,16 @@
     padding: 18px 16px calc(104px + env(safe-area-inset-bottom, 0px));
   }
 
+  .app-main-finance {
+    padding: 12px 10px calc(94px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .finance-embed-shell {
+    height: calc(100dvh - 210px);
+    min-height: 520px;
+    border-radius: var(--radius-md);
+  }
+
   .radar-panel {
     padding: 15px 16px;
     gap: 12px;
@@ -943,5 +999,19 @@
   .pdf-viewer-frame {
     height: 60vh;
     min-height: 360px;
+  }
+}
+
+@media (max-width: 560px) {
+  .dock-item {
+    padding: 0 11px;
+  }
+
+  .dock-item span {
+    display: none;
+  }
+
+  .dock-item.active span {
+    display: inline;
   }
 }

@@ -1,7 +1,6 @@
 interface MeridianLogoProps {
   size?: number;
   showWordmark?: boolean;
-  showSubtitle?: boolean;
   stacked?: boolean;
   color?: string;
 }
@@ -114,9 +113,8 @@ export function MeridianEmblem({
 }
 
 export function MeridianLogo({
-  size = 42,
+  size = 38,
   showWordmark = true,
-  showSubtitle = false,
   stacked = false,
   color = 'var(--accent-bronze)',
 }: MeridianLogoProps) {
@@ -127,7 +125,7 @@ export function MeridianLogo({
         flexDirection: stacked ? 'column' : 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: stacked ? 8 : 11,
+        gap: stacked ? 10 : 10,
       }}
     >
       <MeridianEmblem size={size} color={color} />
@@ -135,43 +133,17 @@ export function MeridianLogo({
       {showWordmark && (
         <span
           style={{
-            display: 'inline-flex',
-            flexDirection: 'column',
-            alignItems: stacked ? 'center' : 'flex-start',
-            gap: 3,
+            fontFamily: "Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif",
+            fontSize: stacked ? '1.3rem' : '1.12rem',
+            fontWeight: 500,
+            letterSpacing: '0.22em',
+            textTransform: 'uppercase',
+            color: 'var(--text-primary)',
+            paddingLeft: stacked ? '0.22em' : '0.06em',
+            lineHeight: 1,
           }}
         >
-          <span
-            style={{
-              fontFamily: "Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif",
-              fontSize: stacked ? '1.32rem' : '1.08rem',
-              fontWeight: 500,
-              letterSpacing: '0.18em',
-              textTransform: 'uppercase',
-              color: 'var(--text-primary)',
-              paddingLeft: stacked ? '0.18em' : 0,
-              lineHeight: 1.05,
-            }}
-          >
-            MERIDIAN
-          </span>
-
-          {showSubtitle && (
-            <span
-              style={{
-                fontFamily: 'var(--font-sans)',
-                fontSize: '0.62rem',
-                fontWeight: 500,
-                letterSpacing: '0.24em',
-                textTransform: 'uppercase',
-                color: 'var(--text-secondary)',
-                paddingLeft: stacked ? '0.24em' : 0,
-                lineHeight: 1.1,
-              }}
-            >
-              IA • AMAPÁ • BRASIL
-            </span>
-          )}
+          MERIDIAN
         </span>
       )}
     </span>

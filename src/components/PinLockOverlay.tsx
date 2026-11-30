@@ -103,7 +103,7 @@ export function PinLockOverlay() {
           ['--emblem-cutout' as string]: 'var(--bg-surface)',
         }}
       >
-        <MeridianLogo size={54} stacked showSubtitle />
+        <MeridianLogo size={54} stacked />
 
         <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
           <Lock size={13} style={{ verticalAlign: '-2px', marginRight: 5, color: 'var(--accent-bronze)' }} />

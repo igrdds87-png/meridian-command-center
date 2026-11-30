@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, X } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { FloatingDock } from './FloatingDock';
@@ -8,14 +8,16 @@ import { Header } from './Header';
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { overdueSummary, overdueBannerDismissed, dismissOverdueBanner, toasts } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const showOverdueBanner = overdueSummary.total > 0 && !overdueBannerDismissed;
+  const isFinanceRoute = location.pathname === '/financeiro';
 
   return (
     <div className="app-shell">
       <Header />
 
-      <main className="app-main">
+      <main className={`app-main ${isFinanceRoute ? 'app-main-finance' : ''}`}>
         {showOverdueBanner && (
           <div className="overdue-banner" role="status">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

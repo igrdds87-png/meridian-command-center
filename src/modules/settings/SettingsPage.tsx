@@ -61,7 +61,6 @@ export function SettingsPage() {
     data,
     refreshData,
     showToast,
-    setPrivacyMode,
     lockNow,
     cloudMeta,
     cloudStatus,
@@ -582,43 +581,13 @@ export function SettingsPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <Shield size={18} color="var(--accent-bronze)" />
           <h2 style={{ margin: 0, fontSize: '1rem' }}>
-            Privacidade, Biometria e Bloqueio Automático (10 min)
+            Biometria e Bloqueio Automático (10 min)
           </h2>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              cursor: 'pointer',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>Iniciar sempre em Modo Discrição</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Borra títulos e descrições automaticamente ao abrir a Meridian.
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={data.userPreferences.privacyModeDefault}
-              onChange={async (e) => {
-                const next = e.target.checked;
-                await saveUserPreferences({
-                  ...data.userPreferences,
-                  privacyModeDefault: next,
-                });
-                setPrivacyMode(next);
-                await refreshData();
-              }}
-            />
-          </label>
-
           {/* Biometria WebAuthn + PIN */}
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
+          <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <div>
                 <div style={{ fontSize: '0.9rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

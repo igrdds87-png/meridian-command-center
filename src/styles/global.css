@@ -38,18 +38,6 @@ a {
   outline-offset: 2px;
 }
 
-/* Modo Discrição Global */
-body.privacy-mode .sensitive-text {
-  filter: blur(6px);
-  transition: filter 160ms ease;
-  user-select: none;
-}
-
-body.privacy-mode .sensitive-text:hover,
-body.privacy-mode .sensitive-text:focus-within {
-  filter: blur(0);
-}
-
 /* Botões base — Monocromáticos */
 .btn {
   display: inline-flex;

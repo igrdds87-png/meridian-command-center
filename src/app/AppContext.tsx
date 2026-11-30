@@ -45,9 +45,6 @@ interface AppContextValue {
   themePref: ThemePreference;
   resolvedTheme: ResolvedTheme;
   cycleTheme: () => void;
-  privacyMode: boolean;
-  togglePrivacyMode: () => void;
-  setPrivacyMode: (val: boolean) => void;
   isLocked: boolean;
   lockNow: () => void;
   unlockSession: () => void;
@@ -104,13 +101,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => {
     const pref = readStoredThemePref();
     return pref === 'system' ? resolveSystemTheme() : pref;
-  });
-  const [privacyMode, setPrivacyModeState] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(PRIVACY_UI_FLAG) === 'true';
-    } catch {
-      return false;
-    }
   });
   const [isLocked, setIsLocked] = useState(false);
   const [overdueBannerDismissed, setOverdueBannerDismissed] = useState(false);
@@ -207,9 +197,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (!initialLockCheckedRef.current) {
         initialLockCheckedRef.current = true;
-        if (snapshot.userPreferences.privacyModeDefault) {
-          setPrivacyModeState(true);
-        }
 
         const pinCfg = snapshot.userPreferences.pinConfig;
         const hasAuth = Boolean(
@@ -276,25 +263,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [ready, isLocked, syncCloudNow]);
 
+  // Garante que qualquer flag antiga de borrão seja removida
   useEffect(() => {
-    if (privacyMode) {
-      document.body.classList.add('privacy-mode');
-    } else {
-      document.body.classList.remove('privacy-mode');
-    }
+    document.body.classList.remove('privacy-mode');
     try {
-      localStorage.setItem(PRIVACY_UI_FLAG, privacyMode ? 'true' : 'false');
+      localStorage.removeItem(PRIVACY_UI_FLAG);
     } catch {
       // ignora
     }
-  }, [privacyMode]);
-
-  const setPrivacyMode = useCallback((val: boolean) => {
-    setPrivacyModeState(val);
-  }, []);
-
-  const togglePrivacyMode = useCallback(() => {
-    setPrivacyModeState((prev) => !prev);
   }, []);
 
   const lockNow = useCallback(() => {
@@ -404,9 +380,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         themePref,
         resolvedTheme,
         cycleTheme,
-        privacyMode,
-        togglePrivacyMode,
-        setPrivacyMode,
         isLocked,
         lockNow,
         unlockSession,
