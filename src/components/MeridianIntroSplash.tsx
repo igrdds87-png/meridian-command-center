@@ -12,6 +12,110 @@ const FADE_DURATION_MS = 500;
 
 let sharedVideoEl: HTMLVideoElement | null = null;
 
+/** Retângulo útil do vídeo (frações 0–1), descontando a moldura preta arredondada embutida no arquivo. */
+interface CropRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface FrameLayout {
+  mode: 'cover' | 'contain';
+  clip: { left: number; top: number; width: number; height: number };
+  video: { left: number; top: number; width: number; height: number };
+}
+
+const DEFAULT_CROP: CropRect = { x0: 0.03, y0: 0.08, x1: 0.97, y1: 0.92 };
+const MAX_BORDER_FRACTION = 0.16;
+/** Margem extra para esconder os cantos arredondados da moldura */
+const CORNER_SAFETY = 0.014;
+
+/**
+ * Analisa o primeiro quadro e mede automaticamente as faixas pretas (moldura) embutidas no arquivo.
+ */
+function detectBakedFrame(vid: HTMLVideoElement): CropRect {
+  try {
+    const W = 320;
+    const H = Math.max(1, Math.round((W * vid.videoHeight) / vid.videoWidth));
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return DEFAULT_CROP;
+    ctx.drawImage(vid, 0, 0, W, H);
+    const data = ctx.getImageData(0, 0, W, H).data;
+    const lum = (x: number, y: number) => {
+      const i = (y * W + x) * 4;
+      return 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    };
+    const THRESH = 16;
+    const rowAvg = (y: number) => {
+      let s = 0;
+      let n = 0;
+      for (let x = Math.floor(W * 0.2); x < Math.ceil(W * 0.8); x += 2) {
+        s += lum(x, y);
+        n++;
+      }
+      return s / n;
+    };
+    const colAvg = (x: number) => {
+      let s = 0;
+      let n = 0;
+      for (let y = Math.floor(H * 0.2); y < Math.ceil(H * 0.8); y += 2) {
+        s += lum(x, y);
+        n++;
+      }
+      return s / n;
+    };
+    const maxRows = Math.floor(H * MAX_BORDER_FRACTION);
+    const maxCols = Math.floor(W * MAX_BORDER_FRACTION);
+    let top = 0;
+    while (top < maxRows && rowAvg(top) < THRESH) top++;
+    let bottom = 0;
+    while (bottom < maxRows && rowAvg(H - 1 - bottom) < THRESH) bottom++;
+    let left = 0;
+    while (left < maxCols && colAvg(left) < THRESH) left++;
+    let right = 0;
+    while (right < maxCols && colAvg(W - 1 - right) < THRESH) right++;
+
+    const hasFrame = top + bottom + left + right > 0;
+    if (!hasFrame) return { x0: 0, y0: 0, x1: 1, y1: 1 };
+    const safeX = CORNER_SAFETY;
+    const safeY = CORNER_SAFETY * (W / H);
+    return {
+      x0: Math.min(MAX_BORDER_FRACTION, left / W + safeX),
+      y0: Math.min(MAX_BORDER_FRACTION, top / H + safeY),
+      x1: Math.max(1 - MAX_BORDER_FRACTION, 1 - right / W - safeX),
+      y1: Math.max(1 - MAX_BORDER_FRACTION, 1 - bottom / H - safeY),
+    };
+  } catch {
+    return DEFAULT_CROP;
+  }
+}
+
+/**
+ * Desktop/paisagem: preenche a tela inteira (cover) sem moldura.
+ * Celular em pé: mostra o quadro inteiro na largura (contain) sem cortar a logo, com fundo desfocado.
+ */
+function computeFrameLayout(vw: number, vh: number, crop: CropRect): FrameLayout {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const cw = (crop.x1 - crop.x0) * vw;
+  const ch = (crop.y1 - crop.y0) * vh;
+  const contentAspect = cw / ch;
+  const viewportAspect = W / H;
+  const mode: FrameLayout['mode'] = viewportAspect >= contentAspect * 0.72 ? 'cover' : 'contain';
+  const s = mode === 'cover' ? Math.max(W / cw, H / ch) : Math.min(W / cw, H / ch);
+  const clipW = cw * s;
+  const clipH = ch * s;
+  return {
+    mode,
+    clip: { left: (W - clipW) / 2, top: (H - clipH) / 2, width: clipW, height: clipH },
+    video: { left: -crop.x0 * vw * s, top: -crop.y0 * vh * s, width: vw * s, height: vh * s },
+  };
+}
+
 /**
  * Pré-autoriza o elemento <video> dentro do clique síncrono do usuário (antes de qualquer await),
  * garantindo que o navegador libere o áudio imediatamente quando o PIN/Biometria confirmar.
@@ -74,6 +178,66 @@ export function MeridianIntroSplash({
     videoRef.current = node;
     sharedVideoEl = node;
   }, []);
+
+  // ---- Remoção da moldura preta arredondada embutida no arquivo + enquadramento responsivo ----
+  const cropRef = useRef<CropRect>(DEFAULT_CROP);
+  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [layout, setLayout] = useState<FrameLayout | null>(null);
+
+  const recomputeLayout = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid || !vid.videoWidth || !vid.videoHeight) return;
+    setLayout(computeFrameLayout(vid.videoWidth, vid.videoHeight, cropRef.current));
+  }, []);
+
+  const handleLoadedData = useCallback(() => {
+    const vid = videoRef.current;
+    if (vid) {
+      cropRef.current = detectBakedFrame(vid);
+    }
+    recomputeLayout();
+    setVideoVisible(true);
+  }, [recomputeLayout]);
+
+  useEffect(() => {
+    const onResize = () => recomputeLayout();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+    };
+  }, [recomputeLayout]);
+
+  // Fundo desfocado (somente no modo retrato/contain) para preencher a tela sem cortar o vídeo
+  useEffect(() => {
+    if (!active || !layout || layout.mode !== 'contain') return;
+    const canvas = bgCanvasRef.current;
+    const vid = videoRef.current;
+    if (!canvas || !vid) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    let raf = 0;
+    const draw = () => {
+      if (vid.readyState >= 2 && vid.videoWidth) {
+        const c = cropRef.current;
+        const sx = c.x0 * vid.videoWidth;
+        const sy = c.y0 * vid.videoHeight;
+        const sw = (c.x1 - c.x0) * vid.videoWidth;
+        const sh = (c.y1 - c.y0) * vid.videoHeight;
+        try {
+          ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+        } catch {
+          // ignore
+        }
+      }
+      raf = window.requestAnimationFrame(draw);
+    };
+    raf = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(raf);
+  }, [active, layout]);
 
   const beginFadeAndExit = useCallback(() => {
     if (fadingRef.current) return;
@@ -227,17 +391,49 @@ export function MeridianIntroSplash({
       role="presentation"
       onClick={awaitingGesture ? handleTapToStartWithSound : undefined}
     >
+      <canvas
+        ref={bgCanvasRef}
+        className={`meridian-intro-bg ${layout?.mode === 'contain' && videoVisible ? 'ready' : ''}`}
+        width={64}
+        height={36}
+        aria-hidden="true"
+      />
+      <div
+        className="meridian-intro-clip"
+        style={
+          layout
+            ? {
+                left: layout.clip.left,
+                top: layout.clip.top,
+                width: layout.clip.width,
+                height: layout.clip.height,
+              }
+            : undefined
+        }
+      >
       <video
         ref={setVideoNode}
-        className={`meridian-intro-video ${videoVisible ? 'ready' : ''}`}
+        className={`meridian-intro-video ${videoVisible && layout ? 'ready' : ''}`}
+        style={
+          layout
+            ? {
+                left: layout.video.left,
+                top: layout.video.top,
+                width: layout.video.width,
+                height: layout.video.height,
+              }
+            : undefined
+        }
         src={videoSrc}
         playsInline
         preload="auto"
         disablePictureInPicture
-        onLoadedData={() => setVideoVisible(true)}
+        onLoadedData={handleLoadedData}
+        onLoadedMetadata={recomputeLayout}
         onPlaying={() => {
           startedPlayingRef.current = true;
           setAwaiting(false);
+          if (!layout) recomputeLayout();
           setVideoVisible(true);
         }}
         onEnded={beginFadeAndExit}
@@ -245,6 +441,7 @@ export function MeridianIntroSplash({
           if (active) beginFadeAndExit();
         }}
       />
+      </div>
 
       {active && awaitingGesture && (
         <div className="meridian-intro-entry-prompt">
