@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { triggerIntroVideoPlay } from '../components/MeridianIntroSplash';
 import {
   DEFAULT_FINANCE_DATA,
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -148,6 +149,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const replayIntro = useCallback(() => {
     setIntroRunId((n) => n + 1);
     setIntroActive(true);
+    triggerIntroVideoPlay();
   }, []);
 
   const finishIntro = useCallback(() => {
@@ -371,6 +373,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (introEnabled) {
       setIntroRunId((n) => n + 1);
       setIntroActive(true);
+      triggerIntroVideoPlay();
     }
   }, [introEnabled]);
 

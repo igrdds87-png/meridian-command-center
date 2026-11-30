@@ -1,186 +1,181 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MeridianEmblem } from './MeridianLogo';
-import {
-  createTwoBeatAudioController,
-  type TwoBeatAudioController,
-} from '../services/introAudioEngine';
 
 interface MeridianIntroSplashProps {
+  active: boolean;
+  runId: number;
   onFinish: () => void;
-  videoSrc?: string;
 }
 
-interface ExtendedVideoElement extends HTMLVideoElement {
-  mozHasAudio?: boolean;
-  webkitAudioDecodedByteCount?: number;
-  audioTracks?: { length: number };
-}
+const SAFETY_TIMEOUT_MS = 6000;
+const FADE_DURATION_MS = 500;
 
-const DEFAULT_VIDEO_SRC = './intro.mp4';
-const BRAND_REVEAL_MS = 3000;
-const FADE_START_MS = 4550;
-const TOTAL_DURATION_MS = 5050;
+let sharedVideoEl: HTMLVideoElement | null = null;
 
-function videoHasAudioTrack(vid: ExtendedVideoElement | null): boolean {
-  if (!vid) return false;
-  if (typeof vid.mozHasAudio === 'boolean') return vid.mozHasAudio;
-  if (vid.audioTracks && typeof vid.audioTracks.length === 'number') {
-    return vid.audioTracks.length > 0;
+/**
+ * Dispara a reprodução do vídeo com áudio ativo diretamente dentro do gesto do usuário
+ * (clique de confirmação do PIN, biometria ou "Rever abertura"), evitando bloqueio de autoplay.
+ */
+export function triggerIntroVideoPlay(): void {
+  const vid = sharedVideoEl;
+  if (!vid) return;
+  try {
+    vid.currentTime = 0;
+  } catch {
+    // ignore se ainda não carregou metadata
   }
-  if (typeof vid.webkitAudioDecodedByteCount === 'number') {
-    return vid.webkitAudioDecodedByteCount > 0;
-  }
-  return false;
+  vid.muted = false;
+  void vid.play().catch(() => {
+    // Fallback silencioso caso o navegador ainda restrinja áudio sem gesto direto
+    if (sharedVideoEl) {
+      sharedVideoEl.muted = true;
+      void sharedVideoEl.play().catch(() => {});
+    }
+  });
 }
 
 export function MeridianIntroSplash({
+  active,
+  runId,
   onFinish,
-  videoSrc = DEFAULT_VIDEO_SRC,
 }: MeridianIntroSplashProps) {
-  const videoRef = useRef<ExtendedVideoElement | null>(null);
-  const audioCtrlRef = useRef<TwoBeatAudioController | null>(null);
-  const finishedRef = useRef(false);
-  const brandTriggeredRef = useRef(false);
-
-  const [videoFailed, setVideoFailed] = useState(false);
-  const [brandVisible, setBrandVisible] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const fadingRef = useRef(false);
+  const fadeTimerRef = useRef<number | null>(null);
   const [fadingOut, setFadingOut] = useState(false);
 
-  const finishCleanly = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
+  const videoSrc = `${import.meta.env.BASE_URL}intro.mp4`;
+
+  const setVideoNode = useCallback((node: HTMLVideoElement | null) => {
+    videoRef.current = node;
+    sharedVideoEl = node;
+  }, []);
+
+  const beginFadeAndExit = useCallback(() => {
+    if (fadingRef.current) return;
+    fadingRef.current = true;
     setFadingOut(true);
-    audioCtrlRef.current?.stop();
-    if (videoRef.current) {
-      try {
-        videoRef.current.pause();
-      } catch {
-        // ignore
-      }
+
+    if (fadeTimerRef.current != null) {
+      window.clearTimeout(fadeTimerRef.current);
     }
-    window.setTimeout(() => {
+    fadeTimerRef.current = window.setTimeout(() => {
+      if (videoRef.current) {
+        try {
+          videoRef.current.pause();
+        } catch {
+          // ignore
+        }
+      }
       onFinish();
-    }, 440);
+    }, FADE_DURATION_MS);
   }, [onFinish]);
 
-  const triggerBrandAndAudioIfNeeded = useCallback(() => {
-    if (brandTriggeredRef.current) return;
-    brandTriggeredRef.current = true;
-    setBrandVisible(true);
-
-    // Se o vídeo não carregou ou não tem áudio próprio (ou foi silenciado pelo navegador),
-    // dispara a assinatura sonora de 2 tempos (madeira oca em 3.0s + bronze em 3.3s)
-    const vid = videoRef.current;
-    const hasNativeSound = !videoFailed && vid && !vid.muted && videoHasAudioTrack(vid);
-    if (!hasNativeSound) {
-      audioCtrlRef.current?.playTwoBeatHitNow();
-    }
-  }, [videoFailed]);
-
   useEffect(() => {
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (reducedMotion) {
-      setBrandVisible(true);
-      const id = window.setTimeout(finishCleanly, 1000);
-      return () => window.clearTimeout(id);
+    if (!active) {
+      fadingRef.current = false;
+      setFadingOut(false);
+      if (fadeTimerRef.current != null) {
+        window.clearTimeout(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+      if (videoRef.current) {
+        try {
+          videoRef.current.pause();
+        } catch {
+          // ignore
+        }
+      }
+      return;
     }
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') finishCleanly();
-    };
-    window.addEventListener('keydown', onKeyDown);
+    fadingRef.current = false;
+    setFadingOut(false);
 
-    const audioCtrl = createTwoBeatAudioController();
-    audioCtrlRef.current = audioCtrl;
-
-    const unlockGesture = () => audioCtrl.unlock();
-    window.addEventListener('pointerdown', unlockGesture, { once: true, passive: true });
-    window.addEventListener('keydown', unlockGesture, { once: true });
-
-    // Tenta iniciar o vídeo com áudio ATIVADO por padrão
     const vid = videoRef.current;
     if (vid) {
-      vid.muted = false;
-      void vid.play().catch(() => {
-        // Se o navegador exigir gesto para áudio no primeiro carregamento sem PIN, reproduz sem travar
-        if (videoRef.current) {
-          videoRef.current.muted = true;
-          void videoRef.current.play().catch(() => {
-            setVideoFailed(true);
-          });
+      // Se já foi disparado sincronamente via triggerIntroVideoPlay() no clique, não reinicia à toa
+      if (vid.paused) {
+        try {
+          vid.currentTime = 0;
+        } catch {
+          // ignore
         }
-      });
+        vid.muted = false;
+        void vid.play().catch(() => {
+          if (videoRef.current) {
+            videoRef.current.muted = true;
+            void videoRef.current.play().catch(() => {});
+          }
+        });
+      }
     }
 
-    // Garantia de timing exato: 3.0s marca no céu, 4.55s fade-out, 5.05s encerra
-    const revealTimer = window.setTimeout(() => {
-      triggerBrandAndAudioIfNeeded();
-    }, BRAND_REVEAL_MS);
+    // Desmuta silenciosamente se o usuário tocar na tela durante autoplay inicial sem PIN
+    const handleGestureUnmute = () => {
+      if (videoRef.current && videoRef.current.muted) {
+        videoRef.current.muted = false;
+        void videoRef.current.play().catch(() => {});
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') beginFadeAndExit();
+    };
 
-    const fadeTimer = window.setTimeout(() => {
-      if (!finishedRef.current) setFadingOut(true);
-    }, FADE_START_MS);
+    window.addEventListener('pointerdown', handleGestureUnmute, { once: true, passive: true });
+    window.addEventListener('keydown', handleKeyDown);
 
-    const endTimer = window.setTimeout(() => {
-      finishCleanly();
-    }, TOTAL_DURATION_MS);
+    // Limite máximo de segurança de 6 segundos
+    const safetyTimer = window.setTimeout(() => {
+      beginFadeAndExit();
+    }, SAFETY_TIMEOUT_MS);
 
     return () => {
-      window.clearTimeout(revealTimer);
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(endTimer);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('pointerdown', unlockGesture);
-      window.removeEventListener('keydown', unlockGesture);
-      audioCtrl.stop();
+      window.clearTimeout(safetyTimer);
+      window.removeEventListener('pointerdown', handleGestureUnmute);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [finishCleanly, triggerBrandAndAudioIfNeeded]);
+  }, [active, runId, beginFadeAndExit]);
+
+  useEffect(() => {
+    return () => {
+      if (fadeTimerRef.current != null) {
+        window.clearTimeout(fadeTimerRef.current);
+      }
+      if (sharedVideoEl === videoRef.current) {
+        sharedVideoEl = null;
+      }
+    };
+  }, []);
 
   return (
-    <div className={`meridian-intro-overlay ${fadingOut ? 'fading' : ''}`} role="presentation">
-      {/* Player de Vídeo Cinematográfico em Tela Cheia (./intro.mp4) */}
-      {!videoFailed && (
-        <video
-          ref={videoRef}
-          className="meridian-intro-video"
-          src={videoSrc}
-          playsInline
-          autoPlay
-          preload="auto"
-          onTimeUpdate={(e) => {
-            if (e.currentTarget.currentTime >= 3.0) {
-              triggerBrandAndAudioIfNeeded();
-            }
-          }}
-          onEnded={finishCleanly}
-          onError={() => setVideoFailed(true)}
-        />
+    <div
+      className={`meridian-intro-overlay ${active ? 'active' : 'inactive'} ${
+        fadingOut ? 'fading' : ''
+      }`}
+      aria-hidden={!active}
+      role="presentation"
+    >
+      <video
+        ref={setVideoNode}
+        className="meridian-intro-video"
+        src={videoSrc}
+        playsInline
+        preload="auto"
+        onEnded={beginFadeAndExit}
+        onError={() => {
+          if (active) beginFadeAndExit();
+        }}
+      />
+
+      {active && (
+        <button
+          type="button"
+          className="meridian-intro-skip-btn"
+          onClick={beginFadeAndExit}
+        >
+          Pular
+        </button>
       )}
-
-      {/* Sobreposição Vetorial Minimalista no Céu (3.0s a 5.0s — sem caixas ou fundos escuros) */}
-      <div className="meridian-intro-stage">
-        <div className={`meridian-intro-sky-brand ${brandVisible ? 'visible' : ''}`}>
-          <div className="meridian-intro-compass">
-            <MeridianEmblem size={62} color="#FBF8F1" />
-          </div>
-          <div className="meridian-intro-serif" aria-label="MERIDIAN">
-            MERIDIAN
-          </div>
-        </div>
-      </div>
-
-      {/* Único controle: botão discreto PULAR no canto inferior direito */}
-      <button
-        type="button"
-        className="meridian-intro-skip-btn"
-        onClick={finishCleanly}
-      >
-        Pular
-      </button>
     </div>
   );
 }

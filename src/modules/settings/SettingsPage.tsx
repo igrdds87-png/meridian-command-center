@@ -797,7 +797,7 @@ export function SettingsPage() {
               <h2 style={{ margin: 0, fontSize: '1rem' }}>Abertura Cinematográfica (5s)</h2>
             </div>
             <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Player em tela cheia (<code>./intro.mp4</code>) com sobreposição da marca aos 3s e assinatura sonora de 2 tempos.
+              Vídeo oficial em tela cheia (<code>intro.mp4</code>) com áudio ativo ao desbloquear.
             </p>
           </div>
 
