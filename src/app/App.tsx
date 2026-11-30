@@ -5,6 +5,7 @@ import { AppShell } from '../layouts/AppShell';
 import { AgendaPage } from '../modules/agenda/AgendaPage';
 import { DashboardPage } from '../modules/dashboard/DashboardPage';
 import { FacultyPage } from '../modules/faculty/FacultyPage';
+import { FinancePage } from '../modules/finance/FinancePage';
 import { RemindersPage } from '../modules/reminders/RemindersPage';
 import { SettingsPage } from '../modules/settings/SettingsPage';
 
@@ -35,6 +36,7 @@ function AppRoutes() {
       <AppShell>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
+          <Route path="/financeiro" element={<FinancePage />} />
           <Route path="/faculdade" element={<FacultyPage />} />
           <Route path="/lembretes" element={<RemindersPage />} />
           <Route path="/agenda" element={<AgendaPage />} />

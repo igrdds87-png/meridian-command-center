@@ -1,114 +1,125 @@
 /* ==========================================================================
-   MERIDIAN — BENTO UI & PRECISÃO EDITORIAL (CLARO / ESCURO ADAPTATIVO)
+   MERIDIAN — IDENTIDADE AUTORAL MARFIM EDITORIAL & OBSIDIANA BRONZE (AMAPÁ)
    ========================================================================== */
 
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
 
-  /* Superfícies — Modo Claro Editorial */
-  --bg-canvas: #F5F6F8;
-  --bg-surface: #FFFFFF;
-  --bg-surface-featured: #FFFFFF;
-  --bg-elevated: #ECEFF3;
-  --bg-header: rgba(245, 246, 248, 0.82);
-  --bg-dock: rgba(255, 255, 255, 0.84);
-  --bg-overlay: rgba(15, 18, 25, 0.40);
+  /* Superfícies — Modo Claro (Marfim Editorial) */
+  --bg-canvas: #F2EFE9;
+  --bg-surface: #FAF8F5;
+  --bg-surface-glass: rgba(250, 248, 245, 0.82);
+  --bg-elevated: #EAE4D9;
+  --bg-header: rgba(242, 239, 233, 0.86);
+  --bg-dock: rgba(250, 248, 245, 0.90);
+  --bg-overlay: rgba(24, 25, 28, 0.44);
+  --emblem-cutout: #F2EFE9;
 
-  /* Bordas e Divisores Ultra-Finos */
-  --border-subtle: rgba(17, 19, 24, 0.065);
-  --border-strong: rgba(17, 19, 24, 0.13);
-  --border-focus: rgba(20, 22, 26, 0.36);
+  /* Bordas Finas em Bronze Fosco */
+  --border-subtle: rgba(179, 146, 93, 0.22);
+  --border-strong: rgba(179, 146, 93, 0.40);
+  --border-focus: rgba(154, 123, 72, 0.65);
 
-  /* Sombras Difusas + Brilho Superior Interno (Inset Highlight) */
-  --shadow-card: 0 1px 2px rgba(15, 18, 25, 0.03), 0 8px 24px -16px rgba(15, 18, 25, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  --shadow-card-hover: 0 4px 12px -4px rgba(15, 18, 25, 0.07), 0 14px 32px -18px rgba(15, 18, 25, 0.12), inset 0 1px 0 rgba(255, 255, 255, 1);
-  --shadow-card-featured: 0 2px 6px rgba(15, 18, 25, 0.045), 0 14px 32px -18px rgba(15, 18, 25, 0.12), inset 0 1px 0 rgba(255, 255, 255, 1);
-  --shadow-dock: 0 12px 36px -10px rgba(15, 18, 25, 0.16), 0 1px 3px rgba(15, 18, 25, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --shadow-sphere: 0 10px 26px -8px rgba(17, 19, 24, 0.34);
+  /* Assinatura em Bronze / Ouro Fosco */
+  --accent-bronze: #B3925D;
+  --accent-bronze-active: #9A7B48;
+  --accent-bronze-subtle: rgba(179, 146, 93, 0.12);
+
+  /* Sombras Difusas Elegantes */
+  --shadow-card: 0 1px 2px rgba(24, 25, 28, 0.03), 0 10px 26px -18px rgba(92, 72, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-card-hover: 0 4px 14px -4px rgba(92, 72, 42, 0.12), 0 16px 34px -18px rgba(92, 72, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-dock: 0 14px 36px -12px rgba(24, 25, 28, 0.18), 0 1px 3px rgba(179, 146, 93, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-sphere: 0 10px 26px -8px rgba(154, 123, 72, 0.42);
 
   /* Tipografia */
-  --text-primary: #111318;
-  --text-secondary: #6B7280;
-  --text-muted: #9CA3AF;
+  --text-primary: #18191C;
+  --text-secondary: #5E6068;
+  --text-muted: #88857D;
 
-  /* Ação Primária Monocromática */
-  --btn-primary-bg: #14161A;
-  --btn-primary-hover: #262A32;
-  --btn-primary-text: #FFFFFF;
-  --pill-active-bg: rgba(17, 19, 24, 0.075);
-  --pill-hover-bg: rgba(17, 19, 24, 0.04);
+  /* Ação Primária */
+  --btn-primary-bg: #18191C;
+  --btn-primary-hover: #2C2E33;
+  --btn-primary-text: #FAF8F5;
+  --pill-active-bg: rgba(179, 146, 93, 0.16);
+  --pill-hover-bg: rgba(179, 146, 93, 0.08);
 
-  /* Estados Semânticos Discretos (Foscas) */
-  --status-success: #15803D;
-  --status-success-bg: #E8F7EE;
-  --status-success-border: rgba(21, 128, 61, 0.16);
+  /* Estados Semânticos Discretos */
+  --status-success: #166534;
+  --status-success-bg: #E6F4EC;
+  --status-success-border: rgba(22, 101, 52, 0.18);
 
   --status-danger: #B91C1C;
   --status-danger-bg: #FDECEC;
-  --status-danger-border: rgba(185, 28, 28, 0.16);
+  --status-danger-border: rgba(185, 28, 28, 0.18);
 
-  --status-warning: #B45309;
-  --status-warning-bg: #FEF5E7;
-  --status-warning-border: rgba(180, 83, 9, 0.18);
+  --status-warning: #9A6700;
+  --status-warning-bg: #FBF3E2;
+  --status-warning-border: rgba(179, 146, 93, 0.34);
 
-  /* Geometria e Espaçamento */
+  /* Geometria e Tipografia */
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 20px;
   --radius-bento: 22px;
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif;
 
   /* Layout Centralizado */
-  --content-max-width: 980px;
+  --content-max-width: 960px;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  /* Superfícies — Modo Escuro Sincronizado */
-  --bg-canvas: #0B0D10;
-  --bg-surface: #16191F;
-  --bg-surface-featured: #1A1E26;
-  --bg-elevated: #20242D;
-  --bg-header: rgba(11, 13, 16, 0.82);
-  --bg-dock: rgba(22, 25, 31, 0.84);
-  --bg-overlay: rgba(4, 6, 9, 0.74);
+  /* Superfícies — Modo Escuro (Obsidiana e Bronze) */
+  --bg-canvas: #0F1012;
+  --bg-surface: #17191D;
+  --bg-surface-glass: rgba(23, 25, 29, 0.84);
+  --bg-elevated: #1F2228;
+  --bg-header: rgba(15, 16, 18, 0.86);
+  --bg-dock: rgba(23, 25, 29, 0.90);
+  --bg-overlay: rgba(5, 6, 8, 0.76);
+  --emblem-cutout: #0F1012;
 
-  /* Bordas e Divisores Ultra-Finos */
-  --border-subtle: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --border-focus: rgba(243, 244, 246, 0.36);
+  /* Bordas Finas em Bronze Fosco */
+  --border-subtle: rgba(179, 146, 93, 0.20);
+  --border-strong: rgba(197, 164, 109, 0.36);
+  --border-focus: rgba(197, 164, 109, 0.65);
 
-  /* Sombras Sutis + Brilho Superior Interno (Inset Highlight) */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.34), 0 12px 28px -18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  --shadow-card-hover: 0 6px 18px -6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --shadow-card-featured: 0 4px 14px rgba(0, 0, 0, 0.45), 0 18px 36px -18px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.085);
-  --shadow-dock: 0 18px 48px -10px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --shadow-sphere: 0 12px 30px -8px rgba(0, 0, 0, 0.78);
+  /* Assinatura em Bronze Fosco */
+  --accent-bronze: #C5A46D;
+  --accent-bronze-active: #D5B57E;
+  --accent-bronze-subtle: rgba(197, 164, 109, 0.14);
+
+  /* Sombras Sutis */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.38), 0 14px 30px -18px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(197, 164, 109, 0.08);
+  --shadow-card-hover: 0 6px 18px -6px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(197, 164, 109, 0.14);
+  --shadow-dock: 0 18px 48px -10px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(197, 164, 109, 0.12);
+  --shadow-sphere: 0 12px 30px -8px rgba(0, 0, 0, 0.82);
 
   /* Tipografia */
-  --text-primary: #F3F4F6;
-  --text-secondary: #9CA3AF;
-  --text-muted: #6B7280;
+  --text-primary: #F2EFE9;
+  --text-secondary: #A6A39B;
+  --text-muted: #76746E;
 
-  /* Ação Primária Monocromática */
-  --btn-primary-bg: #F3F4F6;
-  --btn-primary-hover: #E5E7EB;
-  --btn-primary-text: #0B0D10;
-  --pill-active-bg: rgba(255, 255, 255, 0.11);
-  --pill-hover-bg: rgba(255, 255, 255, 0.055);
+  /* Ação Primária */
+  --btn-primary-bg: #C5A46D;
+  --btn-primary-hover: #D5B57E;
+  --btn-primary-text: #0F1012;
+  --pill-active-bg: rgba(197, 164, 109, 0.18);
+  --pill-hover-bg: rgba(197, 164, 109, 0.09);
 
-  /* Estados Semânticos Discretos (Foscas) */
+  /* Estados Semânticos Discretos */
   --status-success: #6EE7B7;
-  --status-success-bg: rgba(21, 128, 61, 0.18);
-  --status-success-border: rgba(110, 231, 183, 0.22);
+  --status-success-bg: rgba(22, 101, 52, 0.20);
+  --status-success-border: rgba(110, 231, 183, 0.24);
 
   --status-danger: #FCA5A5;
-  --status-danger-bg: rgba(185, 28, 28, 0.18);
-  --status-danger-border: rgba(252, 165, 165, 0.22);
+  --status-danger-bg: rgba(185, 28, 28, 0.20);
+  --status-danger-border: rgba(252, 165, 165, 0.24);
 
   --status-warning: #FCD34D;
-  --status-warning-bg: rgba(180, 83, 9, 0.18);
-  --status-warning-border: rgba(252, 211, 77, 0.22);
+  --status-warning-bg: rgba(179, 146, 93, 0.20);
+  --status-warning-border: rgba(252, 211, 77, 0.24);
 }

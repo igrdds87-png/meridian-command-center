@@ -1,4 +1,14 @@
+# Dependências e builds
 node_modules/
 dist/
 .DS_Store
 *.local
+
+# Proteção absoluta contra versionamento de segredos ou dados pessoais
+.env
+.env.*
+*.meridian
+*backup*.json
+*.key
+*.pem
+*.pdf

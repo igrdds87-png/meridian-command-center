@@ -14,13 +14,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
-import { FINANCIAL_APP_URL } from '../../database/db';
+import { DEFAULT_ASSISTANT_URL } from '../../database/db';
 import { isSafeHttpsUrl } from '../../services/urlValidation';
 import { formatShortDatePtBr, getNowTimeStr, getTodayStr, isDateOverdue } from '../../utils/dates';
 
 function formatQuickLabel(label: string): string {
   const lower = label.trim().toLowerCase();
-  if (lower === 'google drive') return 'Drive';
+  if (lower === 'google drive') return 'Google Drive';
   if (lower.startsWith('cejusc')) return 'CEJUSC';
   return label;
 }
@@ -28,15 +28,15 @@ function formatQuickLabel(label: string): string {
 function renderQuickIcon(label: string) {
   const lower = label.trim().toLowerCase();
   if (lower.includes('e-mail') || lower.includes('email') || lower.includes('gmail')) {
-    return <Mail size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+    return <Mail size={15} strokeWidth={1.7} />;
   }
   if (lower.includes('drive')) {
-    return <HardDrive size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+    return <HardDrive size={15} strokeWidth={1.7} />;
   }
   if (lower.includes('cejusc')) {
-    return <Scale size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+    return <Scale size={15} strokeWidth={1.7} />;
   }
-  return <Link2 size={15} strokeWidth={1.7} color="var(--text-secondary)" />;
+  return <Link2 size={15} strokeWidth={1.7} />;
 }
 
 export function DashboardPage() {
@@ -46,8 +46,8 @@ export function DashboardPage() {
   const today = getTodayStr();
   const nowTime = getNowTimeStr();
 
-  // Próximo compromisso ou prazo mais urgente
-  const mostUrgent = useMemo(() => {
+  // Radar do Dia — próximo item mais urgente em toda a central
+  const radarNext = useMemo(() => {
     const candidates: Array<{
       title: string;
       date: string;
@@ -62,7 +62,7 @@ export function DashboardPage() {
           title: ev.title,
           date: ev.date,
           time: ev.allDay ? 'Dia inteiro' : ev.startTime || '',
-          origin: ev.category,
+          origin: `Agenda · ${ev.category}`,
           route: '/agenda',
         });
       }
@@ -103,45 +103,63 @@ export function DashboardPage() {
     return candidates[0] || null;
   }, [data.calendarEvents, data.academicActivities, data.reminders, today, nowTime]);
 
-  const { pendingRemindersCount, overdueRemindersCount } = useMemo(() => {
-    let pending = 0;
-    let overdue = 0;
-    for (const r of data.reminders) {
-      if (r.completed) continue;
-      pending += 1;
-      if (r.date && isDateOverdue(r.date, r.time)) overdue += 1;
-    }
-    return { pendingRemindersCount: pending, overdueRemindersCount: overdue };
-  }, [data.reminders]);
+  // Prévia viva: Faculdade
+  const facultyPreview = useMemo(() => {
+    const active = data.academicActivities
+      .filter((a) => a.status !== 'Concluído' && a.status !== 'Entregue' && a.status !== 'Cancelado')
+      .sort((a, b) => ((a.dueDate || a.date) < (b.dueDate || b.date) ? -1 : 1));
+    const next = active.find((a) => (a.dueDate || a.date) >= today) || active[0] || null;
+    return {
+      pendingCount: active.length,
+      subjectsCount: data.academicSubjects.length,
+      hasPdf: Boolean(data.officialCalendarPdf),
+      next,
+    };
+  }, [data.academicActivities, data.academicSubjects.length, data.officialCalendarPdf, today]);
 
-  const upcomingAcademicCount = useMemo(
-    () =>
-      data.academicActivities.filter(
-        (a) =>
-          a.status !== 'Concluído' &&
-          a.status !== 'Entregue' &&
-          a.status !== 'Cancelado' &&
-          (a.dueDate || a.date) >= today
-      ).length,
-    [data.academicActivities, today]
-  );
+  // Prévia viva: Lembretes
+  const remindersPreview = useMemo(() => {
+    const active = data.reminders.filter((r) => !r.completed);
+    const overdue = active.filter((r) => Boolean(r.date && isDateOverdue(r.date, r.time)));
+    const top =
+      overdue[0] ||
+      [...active].sort((a, b) => (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99'))[0] ||
+      null;
+    return {
+      pendingCount: active.length,
+      overdueCount: overdue.length,
+      listsCount: data.reminderLists.length,
+      top,
+    };
+  }, [data.reminders, data.reminderLists.length]);
 
-  const todayAgendaCount = useMemo(() => {
-    let total = 0;
+  // Prévia viva: Agenda (Hoje + próximo compromisso)
+  const agendaPreview = useMemo(() => {
+    const todayItems: Array<{ title: string; time: string }> = [];
     for (const ev of data.calendarEvents) {
-      if (ev.date === today) total += 1;
+      if (ev.date === today) todayItems.push({ title: ev.title, time: ev.allDay ? 'Dia inteiro' : ev.startTime });
     }
     for (const act of data.academicActivities) {
-      if (act.status !== 'Cancelado' && act.date === today) total += 1;
+      if (act.status !== 'Cancelado' && act.date === today) {
+        todayItems.push({ title: act.title, time: act.time || 'Hoje' });
+      }
     }
     for (const rem of data.reminders) {
-      if (!rem.completed && rem.date === today) total += 1;
+      if (!rem.completed && rem.date === today) {
+        todayItems.push({ title: rem.title, time: rem.time || 'Hoje' });
+      }
     }
-    return total;
+    todayItems.sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+    return {
+      todayCount: todayItems.length,
+      firstToday: todayItems[0] || null,
+    };
   }, [data.calendarEvents, data.academicActivities, data.reminders, today]);
 
-  const assistantUrl = data.userPreferences.assistantUrl;
-  const hasAssistantUrl = isSafeHttpsUrl(assistantUrl);
+  const assistantUrl = isSafeHttpsUrl(data.userPreferences.assistantUrl)
+    ? data.userPreferences.assistantUrl
+    : DEFAULT_ASSISTANT_URL;
+
   const visibleQuickLinks = useMemo(
     () => data.appLinks.filter((l) => l.visible).sort((a, b) => a.order - b.order),
     [data.appLinks]
@@ -149,181 +167,41 @@ export function DashboardPage() {
 
   return (
     <div>
-      {/* 1. CARD PRINCIPAL DE STATUS — FOCO IMEDIATO */}
-      <section aria-label="Foco imediato">
-        <div className="hero-focus-card">
-          <button
-            type="button"
-            className="hero-focus-top"
-            onClick={() => navigate(mostUrgent ? mostUrgent.route : '/agenda')}
-          >
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div className="hero-focus-eyebrow">
-                <span className={`hero-focus-dot ${mostUrgent ? 'urgent' : ''}`} aria-hidden="true" />
-                <span>{mostUrgent ? `Próximo · ${mostUrgent.origin}` : 'Status atual'}</span>
-              </div>
-              <div className="hero-focus-title sensitive-text">
-                {mostUrgent ? mostUrgent.title : 'Agenda e prazos em dia'}
-              </div>
+      {/* 1. RADAR DO DIA — FOCO IMEDIATO COM LINHA DE TEMPO LIMPA */}
+      <section aria-label="Radar do Dia" style={{ marginBottom: 26 }}>
+        <button
+          type="button"
+          className="radar-panel"
+          onClick={() => navigate(radarNext ? radarNext.route : '/agenda')}
+        >
+          <span className={`radar-rail ${radarNext ? 'active' : 'clear'}`} aria-hidden="true" />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="radar-eyebrow">
+              <span>Radar do Dia</span>
+              <span aria-hidden="true">·</span>
+              <span>{radarNext ? radarNext.origin : 'Sem pendências imediatas'}</span>
             </div>
-
-            <div className="hero-focus-right">
-              {mostUrgent ? (
-                <span className="hero-focus-time-pill">
-                  {formatShortDatePtBr(mostUrgent.date)}
-                  {mostUrgent.time ? ` · ${mostUrgent.time}` : ''}
-                </span>
-              ) : (
-                <span className="badge badge-success">Livre</span>
-              )}
-              <ChevronRight size={16} color="var(--text-muted)" />
+            <div className="radar-title sensitive-text">
+              {radarNext ? radarNext.title : 'Agenda e prazos em dia'}
             </div>
-          </button>
-
-          <div className="hero-focus-footer">
-            <button
-              type="button"
-              className="hero-counter-pill"
-              onClick={() => navigate('/lembretes')}
-            >
-              <CheckSquare size={13} strokeWidth={1.8} />
-              <span>
-                <strong>{pendingRemindersCount}</strong>{' '}
-                {pendingRemindersCount === 1 ? 'lembrete pendente' : 'lembretes pendentes'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="hero-counter-pill"
-              onClick={() => navigate('/faculdade')}
-            >
-              <GraduationCap size={13} strokeWidth={1.8} />
-              <span>
-                <strong>{upcomingAcademicCount}</strong>{' '}
-                {upcomingAcademicCount === 1 ? 'atividade próxima' : 'atividades próximas'}
-              </span>
-            </button>
           </div>
-        </div>
+
+          <div className="radar-meta">
+            {radarNext ? (
+              <span className="radar-time-tag">
+                {formatShortDatePtBr(radarNext.date)}
+                {radarNext.time ? ` · ${radarNext.time}` : ''}
+              </span>
+            ) : (
+              <span className="badge badge-success">Livre</span>
+            )}
+            <ChevronRight size={16} color="var(--text-muted)" />
+          </div>
+        </button>
       </section>
 
-      {/* 2. BENTO GRID ASSIMÉTRICO — MEUS APLICATIVOS */}
-      <section aria-label="Meus aplicativos">
-        <p className="section-label">Meus Aplicativos</p>
-
-        {/* Linha 1: Destaque Duplo — Sistemas Externos (2 colunas no celular e desktop) */}
-        <div className="bento-external-grid">
-          {hasAssistantUrl ? (
-            <a
-              href={assistantUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="bento-card bento-card-featured"
-            >
-              <div className="bento-card-head">
-                <span className="bento-icon-box">
-                  <Sparkles size={19} strokeWidth={1.7} />
-                </span>
-                <span className="bento-trailing" aria-hidden="true">
-                  <ArrowUpRight size={17} strokeWidth={1.75} />
-                </span>
-              </div>
-              <span className="bento-card-title">Assistente</span>
-            </a>
-          ) : (
-            <button
-              type="button"
-              className="bento-card bento-card-featured"
-              onClick={() => navigate('/configuracoes')}
-            >
-              <div className="bento-card-head">
-                <span className="bento-icon-box">
-                  <Sparkles size={19} strokeWidth={1.7} />
-                </span>
-                <span className="bento-trailing">
-                  <span className="bento-subtle-dot" aria-hidden="true" />
-                  <span>Configurar</span>
-                </span>
-              </div>
-              <span className="bento-card-title">Assistente</span>
-            </button>
-          )}
-
-          <a
-            href={FINANCIAL_APP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="bento-card bento-card-featured"
-          >
-            <div className="bento-card-head">
-              <span className="bento-icon-box">
-                <Wallet size={19} strokeWidth={1.7} />
-              </span>
-              <span className="bento-trailing" aria-hidden="true">
-                <ArrowUpRight size={17} strokeWidth={1.75} />
-              </span>
-            </div>
-            <span className="bento-card-title">Financeiro</span>
-          </a>
-        </div>
-
-        {/* Linha 2: Módulos Internos (3 cols desktop / 2+1 largo mobile) */}
-        <div className="bento-internal-grid">
-          <button
-            type="button"
-            className="bento-card"
-            onClick={() => navigate('/faculdade')}
-          >
-            <div className="bento-card-head">
-              <span className="bento-icon-box">
-                <GraduationCap size={19} strokeWidth={1.7} />
-              </span>
-              {upcomingAcademicCount > 0 && (
-                <span className="bento-count-badge">{upcomingAcademicCount}</span>
-              )}
-            </div>
-            <span className="bento-card-title">Faculdade</span>
-          </button>
-
-          <button
-            type="button"
-            className="bento-card"
-            onClick={() => navigate('/lembretes')}
-          >
-            <div className="bento-card-head">
-              <span className="bento-icon-box">
-                <CheckSquare size={19} strokeWidth={1.7} />
-              </span>
-              {pendingRemindersCount > 0 && (
-                <span className={`bento-count-badge ${overdueRemindersCount > 0 ? 'danger' : ''}`}>
-                  {pendingRemindersCount}
-                </span>
-              )}
-            </div>
-            <span className="bento-card-title">Lembretes</span>
-          </button>
-
-          <button
-            type="button"
-            className="bento-card"
-            onClick={() => navigate('/agenda')}
-          >
-            <div className="bento-card-head">
-              <span className="bento-icon-box">
-                <Calendar size={19} strokeWidth={1.7} />
-              </span>
-              {todayAgendaCount > 0 && (
-                <span className="bento-count-badge">{todayAgendaCount}</span>
-              )}
-            </div>
-            <span className="bento-card-title">Agenda</span>
-          </button>
-        </div>
-      </section>
-
-      {/* 3. ACESSO RÁPIDO PERFEITAMENTE ENCAIXADO (SEM CORTES E SEM SCROLLBAR) */}
-      <section aria-label="Acesso rápido">
+      {/* 2. FAIXA DE COMANDO RÁPIDO — PÍLULAS GLASS DE ACESSO DIRETO */}
+      <section aria-label="Comando rápido" style={{ marginBottom: 28 }}>
         <div
           style={{
             display: 'flex',
@@ -333,27 +211,46 @@ export function DashboardPage() {
           }}
         >
           <p className="section-label" style={{ margin: 0 }}>
-            Acesso Rápido
+            Comando Rápido
           </p>
           <button
             type="button"
             className="btn btn-ghost"
-            style={{ minHeight: 30, padding: '0 6px', fontSize: '0.75rem' }}
+            style={{ minHeight: 28, padding: '0 6px', fontSize: '0.74rem' }}
             onClick={() => navigate('/configuracoes')}
           >
             Personalizar
           </button>
         </div>
 
-        <div
-          className="quick-links-grid"
-          style={{
-            gridTemplateColumns: `repeat(${Math.min(Math.max(visibleQuickLinks.length, 1), 3)}, minmax(0, 1fr))`,
-          }}
-        >
+        <div className="command-rail">
+          {/* Assistente (padrão Gemini, editável) */}
+          <a
+            href={assistantUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="command-pill command-pill-featured"
+          >
+            <Sparkles size={15} strokeWidth={1.75} color="var(--accent-bronze)" />
+            <span>Assistente</span>
+            <ArrowUpRight size={13} color="var(--text-muted)" />
+          </a>
+
+          {/* Financeiro (integrado na central em /financeiro) */}
+          <button
+            type="button"
+            className="command-pill command-pill-featured"
+            onClick={() => navigate('/financeiro')}
+          >
+            <Wallet size={15} strokeWidth={1.75} color="var(--accent-bronze)" />
+            <span>Financeiro</span>
+            <ChevronRight size={13} color="var(--text-muted)" />
+          </button>
+
+          {/* Atalhos diretos configuráveis (E-mail, Google Drive, CEJUSC, etc.) */}
           {visibleQuickLinks.map((link) => {
             const valid = isSafeHttpsUrl(link.url);
-            const shortLabel = formatQuickLabel(link.label);
+            const label = formatQuickLabel(link.label);
             if (valid) {
               return (
                 <a
@@ -361,11 +258,14 @@ export function DashboardPage() {
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="quick-tile"
+                  className="command-pill"
                   title={link.label}
                 >
-                  {renderQuickIcon(link.label)}
-                  <span className="quick-tile-label">{shortLabel}</span>
+                  <span style={{ color: 'var(--text-secondary)', display: 'inline-flex' }}>
+                    {renderQuickIcon(link.label)}
+                  </span>
+                  <span>{label}</span>
+                  <ArrowUpRight size={12} color="var(--text-muted)" />
                 </a>
               );
             }
@@ -373,16 +273,130 @@ export function DashboardPage() {
               <button
                 key={link.id}
                 type="button"
-                className="quick-tile"
-                style={{ borderStyle: 'dashed', color: 'var(--text-secondary)' }}
+                className="command-pill"
+                style={{ borderStyle: 'dashed' }}
                 onClick={() => navigate('/configuracoes')}
-                title="Configurar URL nas Configurações"
               >
-                {renderQuickIcon(link.label)}
-                <span className="quick-tile-label">{shortLabel}</span>
+                <span style={{ color: 'var(--text-muted)', display: 'inline-flex' }}>
+                  {renderQuickIcon(link.label)}
+                </span>
+                <span>{label}</span>
               </button>
             );
           })}
+        </div>
+      </section>
+
+      {/* 3. PAINÉIS DE FLUXO — FAIXAS HORIZONTAIS COM PRÉVIA VIVA (SEM QUADRADINHOS) */}
+      <section aria-label="Fluxos da central">
+        <p className="section-label">Painéis de Fluxo</p>
+
+        <div className="flow-stack">
+          {/* Fluxo 1: Faculdade */}
+          <button type="button" className="flow-row" onClick={() => navigate('/faculdade')}>
+            <span className="flow-icon">
+              <GraduationCap size={19} strokeWidth={1.7} />
+            </span>
+
+            <div className="flow-body">
+              <div className="flow-title-line">
+                <span className="flow-title">Faculdade</span>
+                {facultyPreview.hasPdf && <span className="badge">PDF oficial</span>}
+              </div>
+              <div className="flow-preview sensitive-text">
+                {facultyPreview.next
+                  ? `Próximo: ${facultyPreview.next.title} · ${formatShortDatePtBr(
+                      facultyPreview.next.dueDate || facultyPreview.next.date
+                    )}`
+                  : facultyPreview.subjectsCount > 0
+                    ? `${facultyPreview.subjectsCount} ${
+                        facultyPreview.subjectsCount === 1 ? 'disciplina cadastrada' : 'disciplinas cadastradas'
+                      } · Nenhuma pendência`
+                    : 'Organize disciplinas, prazos e o PDF do calendário acadêmico'}
+              </div>
+            </div>
+
+            <div className="flow-trailing">
+              {facultyPreview.pendingCount > 0 && (
+                <span className="flow-count">{facultyPreview.pendingCount}</span>
+              )}
+              <ChevronRight size={17} color="var(--text-muted)" />
+            </div>
+          </button>
+
+          {/* Fluxo 2: Lembretes */}
+          <button type="button" className="flow-row" onClick={() => navigate('/lembretes')}>
+            <span className="flow-icon">
+              <CheckSquare size={19} strokeWidth={1.7} />
+            </span>
+
+            <div className="flow-body">
+              <div className="flow-title-line">
+                <span className="flow-title">Lembretes</span>
+                {remindersPreview.overdueCount > 0 && (
+                  <span className="badge badge-danger">
+                    {remindersPreview.overdueCount}{' '}
+                    {remindersPreview.overdueCount === 1 ? 'atrasado' : 'atrasados'}
+                  </span>
+                )}
+              </div>
+              <div
+                className="flow-preview sensitive-text"
+                style={remindersPreview.overdueCount > 0 ? { color: 'var(--status-danger)' } : undefined}
+              >
+                {remindersPreview.top
+                  ? `${remindersPreview.top.title}${
+                      remindersPreview.top.date ? ` · ${formatShortDatePtBr(remindersPreview.top.date)}` : ''
+                    }`
+                  : remindersPreview.listsCount > 0
+                    ? `${remindersPreview.listsCount} ${
+                        remindersPreview.listsCount === 1 ? 'lista ativa' : 'listas ativas'
+                      } · Tudo concluído`
+                    : 'Crie suas listas personalizadas e lembretes recorrentes'}
+              </div>
+            </div>
+
+            <div className="flow-trailing">
+              {remindersPreview.pendingCount > 0 && (
+                <span
+                  className={`flow-count ${remindersPreview.overdueCount > 0 ? 'danger' : ''}`}
+                >
+                  {remindersPreview.pendingCount}
+                </span>
+              )}
+              <ChevronRight size={17} color="var(--text-muted)" />
+            </div>
+          </button>
+
+          {/* Fluxo 3: Agenda */}
+          <button type="button" className="flow-row" onClick={() => navigate('/agenda')}>
+            <span className="flow-icon">
+              <Calendar size={19} strokeWidth={1.7} />
+            </span>
+
+            <div className="flow-body">
+              <div className="flow-title-line">
+                <span className="flow-title">Agenda</span>
+                {agendaPreview.todayCount > 0 && (
+                  <span className="badge badge-accent">Hoje</span>
+                )}
+              </div>
+              <div className="flow-preview sensitive-text">
+                {agendaPreview.firstToday
+                  ? `${agendaPreview.firstToday.time ? `${agendaPreview.firstToday.time} · ` : ''}${
+                      agendaPreview.firstToday.title
+                    }`
+                  : 'Dia livre · Compromissos, Faculdade e Lembretes unificados'}
+              </div>
+            </div>
+
+            <div className="flow-trailing">
+              {agendaPreview.todayCount > 0 && (
+                <span className="flow-count">{agendaPreview.todayCount}</span>
+              )}
+              <ChevronRight size={17} color="var(--text-muted)" />
+            </div>
+          </button>
         </div>
       </section>
     </div>

@@ -4,14 +4,18 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  Cloud,
+  CloudOff,
   Download,
   Edit3,
   Eye,
   EyeOff,
+  Fingerprint,
   KeyRound,
   Link2,
   Lock,
   Plus,
+  RefreshCw,
   Shield,
   Trash2,
   Upload,
@@ -35,6 +39,14 @@ import {
   saveUserPreferences,
 } from '../../database/repositories';
 import type { AppLink } from '../../database/types';
+import {
+  isPlatformBiometricAvailable,
+  registerDeviceBiometric,
+} from '../../services/biometricService';
+import {
+  connectCloudSync,
+  disconnectCloudSync,
+} from '../../services/cloudSyncService';
 import { generateSaltHex, hashPinWithSalt } from '../../services/cryptoService';
 import {
   dispatchLocalNotification,
@@ -45,8 +57,24 @@ import {
 import { validateHttpsUrl } from '../../services/urlValidation';
 
 export function SettingsPage() {
-  const { data, refreshData, showToast, setPrivacyMode, lockNow } = useApp();
+  const {
+    data,
+    refreshData,
+    showToast,
+    setPrivacyMode,
+    lockNow,
+    cloudMeta,
+    cloudStatus,
+    refreshCloudMeta,
+    syncCloudNow,
+  } = useApp();
   const navigate = useNavigate();
+
+  // Nuvem Criptografada (Zero-Knowledge GitHub Gist)
+  const [ghToken, setGhToken] = useState('');
+  const [syncPassphrase, setSyncPassphrase] = useState('');
+  const [cloudConnecting, setCloudConnecting] = useState(false);
+  const [cloudError, setCloudError] = useState('');
 
   // Links Principais
   const [assistantUrl, setAssistantUrl] = useState(data.userPreferences.assistantUrl);
@@ -60,11 +88,16 @@ export function SettingsPage() {
   const [linkUrl, setLinkUrl] = useState('');
   const [linkError, setLinkError] = useState('');
 
-  // PIN Local
+  // PIN & Biometria WebAuthn
+  const [biometricSupported, setBiometricSupported] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinValue, setPinValue] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
-  const [pinTimeout, setPinTimeout] = useState<number>(data.userPreferences.pinConfig.inactivityMinutes);
+  const [pinTimeout, setPinTimeout] = useState<number>(
+    typeof data.userPreferences.pinConfig.inactivityMinutes === 'number'
+      ? data.userPreferences.pinConfig.inactivityMinutes
+      : 10
+  );
   const [pinError, setPinError] = useState('');
 
   // Backup Criptografado (.meridian)
@@ -85,11 +118,50 @@ export function SettingsPage() {
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermission());
 
   useEffect(() => {
+    void isPlatformBiometricAvailable().then(setBiometricSupported);
+  }, []);
+
+  useEffect(() => {
     setAssistantUrl(data.userPreferences.assistantUrl);
     setPortalUrl(data.userPreferences.academicPortalUrl);
-    setPinTimeout(data.userPreferences.pinConfig.inactivityMinutes);
+    setPinTimeout(
+      typeof data.userPreferences.pinConfig.inactivityMinutes === 'number'
+        ? data.userPreferences.pinConfig.inactivityMinutes
+        : 10
+    );
   }, [data.userPreferences]);
 
+  /* ==================== NUVEM ZERO-KNOWLEDGE ==================== */
+  const handleConnectCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCloudError('');
+    setCloudConnecting(true);
+    try {
+      const res = await connectCloudSync(ghToken, syncPassphrase);
+      setGhToken('');
+      setSyncPassphrase('');
+      refreshCloudMeta();
+      await refreshData({ skipCloudPush: true });
+      showToast(
+        res.pulledRemote
+          ? `Conectado como @${res.username} e dados cifrados sincronizados.`
+          : `Nuvem criptografada criada para @${res.username} (AES-256-GCM).`,
+        'success'
+      );
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Erro ao conectar à nuvem.');
+    } finally {
+      setCloudConnecting(false);
+    }
+  };
+
+  const handleDisconnectCloud = () => {
+    disconnectCloudSync();
+    refreshCloudMeta();
+    showToast('Nuvem desconectada deste dispositivo (Gist privado preservado).', 'info');
+  };
+
+  /* ==================== LINKS PRINCIPAIS ==================== */
   const handleSaveMainUrls = async (e: React.FormEvent) => {
     e.preventDefault();
     setUrlsError('');
@@ -110,7 +182,7 @@ export function SettingsPage() {
       academicPortalUrl: pCheck.normalized,
     });
     await refreshData();
-    showToast('Endereços externos salvos com segurança.', 'success');
+    showToast('Endereços externos salvos.', 'success');
   };
 
   /* ==================== ATALHOS ==================== */
@@ -171,7 +243,7 @@ export function SettingsPage() {
     await refreshData();
   };
 
-  /* ==================== PIN LOCAL ==================== */
+  /* ==================== PIN & BIOMETRIA (BLOQUEIO 10 MIN) ==================== */
   const handleSavePin = async (e: React.FormEvent) => {
     e.preventDefault();
     setPinError('');
@@ -189,17 +261,53 @@ export function SettingsPage() {
     await saveUserPreferences({
       ...data.userPreferences,
       pinConfig: {
+        ...data.userPreferences.pinConfig,
         enabled: true,
         salt,
         hash,
         inactivityMinutes: pinTimeout,
       },
     });
-    await refreshData();
+    await refreshData({ skipCloudPush: true });
     setPinValue('');
     setPinConfirm('');
     setPinModalOpen(false);
     showToast('Bloqueio por PIN local ativado.', 'success');
+  };
+
+  const handleEnableBiometric = async () => {
+    try {
+      const credId = await registerDeviceBiometric();
+      await saveUserPreferences({
+        ...data.userPreferences,
+        pinConfig: {
+          ...data.userPreferences.pinConfig,
+          enabled: true,
+          biometricEnabled: true,
+          biometricCredentialId: credId,
+          inactivityMinutes: pinTimeout,
+        },
+      });
+      await refreshData({ skipCloudPush: true });
+      showToast('Biometria do dispositivo ativada para desbloqueio em 1 toque.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível cadastrar biometria.', 'warning');
+    }
+  };
+
+  const handleDisableBiometric = async () => {
+    const stillHasPin = Boolean(data.userPreferences.pinConfig.hash);
+    await saveUserPreferences({
+      ...data.userPreferences,
+      pinConfig: {
+        ...data.userPreferences.pinConfig,
+        enabled: stillHasPin,
+        biometricEnabled: false,
+        biometricCredentialId: '',
+      },
+    });
+    await refreshData({ skipCloudPush: true });
+    showToast('Biometria desativada neste dispositivo.', 'info');
   };
 
   const handleUpdatePinTimeout = async (minutes: number) => {
@@ -211,22 +319,24 @@ export function SettingsPage() {
         inactivityMinutes: minutes,
       },
     });
-    await refreshData();
-    showToast('Tempo de bloqueio atualizado.', 'info');
+    await refreshData({ skipCloudPush: true });
+    showToast('Tempo de bloqueio automático atualizado.', 'info');
   };
 
-  const handleDisablePin = async () => {
+  const handleDisableAllLock = async () => {
     await saveUserPreferences({
       ...data.userPreferences,
       pinConfig: {
         enabled: false,
         salt: '',
         hash: '',
-        inactivityMinutes: 15,
+        inactivityMinutes: 10,
+        biometricEnabled: false,
+        biometricCredentialId: '',
       },
     });
-    await refreshData();
-    showToast('Bloqueio por PIN local desativado.', 'info');
+    await refreshData({ skipCloudPush: true });
+    showToast('Bloqueio de tela desativado.', 'info');
   };
 
   /* ==================== BACKUP & IMPORTAÇÃO ==================== */
@@ -299,7 +409,7 @@ export function SettingsPage() {
       setPendingFile(null);
       showToast(
         mode === 'replace'
-          ? 'Dados substituídos com sucesso (backup automático de segurança baixado antes).'
+          ? 'Dados substituídos (backup automático de segurança baixado antes).'
           : 'Dados mesclados com sucesso.',
         'success'
       );
@@ -326,7 +436,10 @@ export function SettingsPage() {
     showToast(enable ? 'Notificações locais ativadas.' : 'Notificações locais desativadas.', 'info');
   };
 
-  const pinEnabled = Boolean(data.userPreferences.pinConfig.enabled && data.userPreferences.pinConfig.hash);
+  const pinCfg = data.userPreferences.pinConfig;
+  const pinEnabled = Boolean(pinCfg.enabled && pinCfg.hash);
+  const biometricEnabled = Boolean(pinCfg.enabled && pinCfg.biometricEnabled && pinCfg.biometricCredentialId);
+  const anyLockActive = pinEnabled || biometricEnabled;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -338,16 +451,257 @@ export function SettingsPage() {
           <div>
             <h1 className="module-title">Configurações</h1>
             <p className="module-subtitle">
-              Links externos, atalhos, privacidade local, backup criptografado e notificações
+              Nuvem criptografada Zero-Knowledge, biometria, PIN, atalhos e backups
             </p>
           </div>
         </div>
       </div>
 
-      {/* 1. APLICATIVOS EXTERNOS & PORTAL ACADÊMICO */}
+      {/* 1. SINCRONIZAÇÃO EM NUVEM CRIPTOGRAFADA (ZERO-KNOWLEDGE — CUSTO R$ 0,00) */}
+      <section className="card" style={{ padding: 20 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 14,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Cloud size={18} color="var(--accent-bronze)" />
+            <h2 style={{ margin: 0, fontSize: '1rem' }}>
+              Sincronização em Nuvem Criptografada (PC ↔ Celular)
+            </h2>
+          </div>
+          <span className={`badge ${cloudMeta.connected ? 'badge-success' : ''}`}>
+            {cloudMeta.connected ? 'Zero-Knowledge AES-256-GCM' : 'Somente local'}
+          </span>
+        </div>
+
+        {cloudMeta.connected ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-elevated)',
+                fontSize: '0.84rem',
+                color: 'var(--text-secondary)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              <div>
+                Conta conectada: <strong style={{ color: 'var(--text-primary)' }}>@{cloudMeta.username}</strong>{' '}
+                · Gist privado cifrado
+              </div>
+              <div>
+                Última sincronização:{' '}
+                <strong style={{ color: 'var(--text-primary)' }}>
+                  {cloudMeta.lastSyncedAt
+                    ? new Date(cloudMeta.lastSyncedAt).toLocaleString('pt-BR')
+                    : 'Agora'}
+                </strong>
+              </div>
+              <div>
+                Token e senha mestre ficam protegidos localmente com chave não-exportável no IndexedDB
+                (nunca entram no repositório Git).
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={cloudStatus === 'syncing'}
+                onClick={() => void syncCloudNow(false)}
+              >
+                <RefreshCw size={15} className={cloudStatus === 'syncing' ? 'spin-icon' : undefined} />
+                <span>{cloudStatus === 'syncing' ? 'Sincronizando...' : 'Sincronizar agora'}</span>
+              </button>
+              <button type="button" className="btn btn-danger" onClick={handleDisconnectCloud}>
+                <CloudOff size={15} />
+                <span>Desconectar este aparelho</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className="form-grid" onSubmit={(e) => void handleConnectCloud(e)}>
+            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              Sincronize Faculdade, Lembretes, Agenda e Configurações entre PC e celular gratuitamente via{' '}
+              <strong>GitHub Gist Privado</strong>. Antes de sair do navegador, todo o pacote JSON é
+              criptografado localmente com <strong>AES-256-GCM + PBKDF2</strong> usando sua Senha Mestre —
+              mesmo no Gist, tudo permanece 100% ilegível.
+            </p>
+
+            {cloudError && <div className="form-error">{cloudError}</div>}
+
+            <label className="field">
+              <span className="field-label">GitHub Personal Access Token (escopo apenas: gist)</span>
+              <input
+                type="password"
+                className="input"
+                value={ghToken}
+                onChange={(e) => setGhToken(e.target.value)}
+                placeholder="ghp_..."
+                autoComplete="off"
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span className="field-label">
+                Senha Mestre de Criptografia (use a mesma senha no PC e no celular)
+              </span>
+              <input
+                type="password"
+                className="input"
+                value={syncPassphrase}
+                onChange={(e) => setSyncPassphrase(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                autoComplete="off"
+                required
+              />
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="submit" className="btn btn-primary" disabled={cloudConnecting}>
+                <Cloud size={15} />
+                <span>{cloudConnecting ? 'Criptografando e conectando...' : 'Ativar Nuvem Criptografada'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* 2. SEGURANÇA: BLOQUEIO A CADA 10 MINUTOS + BIOMETRIA NATIVA + PIN */}
       <section className="card" style={{ padding: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <Link2 size={18} color="var(--text-primary)" />
+          <Shield size={18} color="var(--accent-bronze)" />
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>
+            Privacidade, Biometria e Bloqueio Automático (10 min)
+          </h2>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              cursor: 'pointer',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>Iniciar sempre em Modo Discrição</div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Borra títulos e descrições automaticamente ao abrir a Meridian.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={data.userPreferences.privacyModeDefault}
+              onChange={async (e) => {
+                const next = e.target.checked;
+                await saveUserPreferences({
+                  ...data.userPreferences,
+                  privacyModeDefault: next,
+                });
+                setPrivacyMode(next);
+                await refreshData();
+              }}
+            />
+          </label>
+
+          {/* Biometria WebAuthn + PIN */}
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <Lock size={15} color="var(--accent-bronze)" />
+                  <span>Bloqueio de Tela (Biometria & PIN)</span>
+                  <span className={`badge ${anyLockActive ? 'badge-success' : ''}`}>
+                    {anyLockActive ? 'Protegido' : 'Desativado'}
+                  </span>
+                </div>
+                <p style={{ margin: '6px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: 580 }}>
+                  Bloqueia automaticamente após <strong>{pinTimeout === 0 ? 'reabertura imediata' : `${pinTimeout} min de inatividade`}</strong>.
+                  O PIN é salvo apenas como hash SHA-256 com salt local; a biometria usa WebAuthn nativo do celular/computador.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {biometricSupported && (
+                  biometricEnabled ? (
+                    <button type="button" className="btn btn-secondary" onClick={() => void handleDisableBiometric()}>
+                      <Fingerprint size={15} />
+                      <span>Desativar Biometria</span>
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-primary" onClick={() => void handleEnableBiometric()}>
+                      <Fingerprint size={15} />
+                      <span>Ativar Biometria</span>
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setPinValue('');
+                    setPinConfirm('');
+                    setPinError('');
+                    setPinModalOpen(true);
+                  }}
+                >
+                  <KeyRound size={15} />
+                  <span>{pinEnabled ? 'Alterar PIN' : 'Configurar PIN'}</span>
+                </button>
+
+                {anyLockActive && (
+                  <>
+                    <button type="button" className="btn btn-secondary" onClick={lockNow}>
+                      Bloquear agora
+                    </button>
+                    <button type="button" className="btn btn-danger" onClick={() => void handleDisableAllLock()}>
+                      Desativar Bloqueio
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {anyLockActive && (
+              <div style={{ marginTop: 14, maxWidth: 280 }}>
+                <label className="field">
+                  <span className="field-label">Bloquear automaticamente por inatividade</span>
+                  <select
+                    className="select"
+                    value={pinTimeout}
+                    onChange={(e) => void handleUpdatePinTimeout(Number(e.target.value))}
+                  >
+                    <option value={0}>Imediato (sempre ao reabrir)</option>
+                    <option value={1}>Após 1 minuto</option>
+                    <option value={5}>Após 5 minutos</option>
+                    <option value={10}>Após 10 minutos (Padrão)</option>
+                    <option value={30}>Após 30 minutos</option>
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* 3. APLICATIVOS EXTERNOS & PORTAL ACADÊMICO */}
+      <section className="card" style={{ padding: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+          <Link2 size={18} color="var(--accent-bronze)" />
           <h2 style={{ margin: 0, fontSize: '1rem' }}>Aplicativos Externos e Portal</h2>
         </div>
 
@@ -355,29 +709,29 @@ export function SettingsPage() {
           {urlsError && <div className="form-error">{urlsError}</div>}
 
           <div className="field">
-            <span className="field-label">Aplicativo Financeiro (Independente · Somente link)</span>
+            <span className="field-label">Meridian Financeiro (Integrado · Instância isolada)</span>
             <input className="input" value={FINANCIAL_APP_URL} readOnly disabled />
           </div>
 
           <label className="field">
-            <span className="field-label">URL do Assistente Independente (somente https://)</span>
+            <span className="field-label">URL do Assistente (padrão: Gemini · somente https://)</span>
             <input
               type="url"
               className="input"
               value={assistantUrl}
               onChange={(e) => setAssistantUrl(e.target.value)}
-              placeholder="https://..."
+              placeholder="https://gemini.google.com/"
             />
           </label>
 
           <label className="field">
-            <span className="field-label">URL do Portal Acadêmico (somente https://)</span>
+            <span className="field-label">URL do Portal Acadêmico AVA CEAP (somente https://)</span>
             <input
               type="url"
               className="input"
               value={portalUrl}
               onChange={(e) => setPortalUrl(e.target.value)}
-              placeholder="https://..."
+              placeholder="https://ava.ceap.br/form-login.php"
             />
           </label>
 
@@ -389,7 +743,7 @@ export function SettingsPage() {
         </form>
       </section>
 
-      {/* 2. ATALHOS DE ACESSO RÁPIDO */}
+      {/* 4. ATALHOS DE COMANDO RÁPIDO */}
       <section className="card" style={{ padding: 20 }}>
         <div
           style={{
@@ -402,8 +756,8 @@ export function SettingsPage() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Link2 size={18} color="var(--text-primary)" />
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>Atalhos de Acesso Rápido</h2>
+            <Link2 size={18} color="var(--accent-bronze)" />
+            <h2 style={{ margin: 0, fontSize: '1rem' }}>Atalhos de Comando Rápido</h2>
           </div>
           <button type="button" className="btn btn-secondary" onClick={openNewLink}>
             <Plus size={15} />
@@ -430,7 +784,6 @@ export function SettingsPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <strong style={{ fontSize: '0.9rem' }}>{link.label}</strong>
                   {!link.visible && <span className="badge">Oculto</span>}
-                  {!link.url && <span className="badge badge-warning">Configuração pendente</span>}
                 </div>
                 <div
                   style={{
@@ -498,112 +851,17 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* 3. PRIVACIDADE VISUAL & BLOQUEIO POR PIN LOCAL */}
+      {/* 5. BACKUP LOCAL & TRANSFERÊNCIA POR ARQUIVO */}
       <section className="card" style={{ padding: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <Shield size={18} color="var(--text-primary)" />
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Privacidade Visual e Bloqueio por PIN</h2>
+          <Download size={18} color="var(--accent-bronze)" />
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>Backup Manual (.json / .meridian)</h2>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, cursor: 'pointer' }}>
-            <div>
-              <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>Iniciar sempre em Modo Discrição</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Borra títulos e descrições automaticamente ao abrir a Meridian.
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={data.userPreferences.privacyModeDefault}
-              onChange={async (e) => {
-                const next = e.target.checked;
-                await saveUserPreferences({
-                  ...data.userPreferences,
-                  privacyModeDefault: next,
-                });
-                setPrivacyMode(next);
-                await refreshData();
-              }}
-            />
-          </label>
-
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Lock size={15} color="var(--text-primary)" />
-                  <span>Bloqueio por PIN Local</span>
-                  <span className={`badge ${pinEnabled ? 'badge-success' : ''}`}>
-                    {pinEnabled ? 'Ativo' : 'Desativado'}
-                  </span>
-                </div>
-                <p style={{ margin: '6px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: 560 }}>
-                  O PIN (4 a 6 dígitos) é armazenado apenas como hash SHA-256 com salt local (Web Crypto API).
-                  Aviso transparente: o bloqueio local protege contra curiosos com o aparelho desbloqueado, mas não
-                  substitui a criptografia de disco do sistema operacional.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setPinValue('');
-                    setPinConfirm('');
-                    setPinError('');
-                    setPinModalOpen(true);
-                  }}
-                >
-                  <KeyRound size={15} />
-                  <span>{pinEnabled ? 'Alterar PIN' : 'Configurar PIN'}</span>
-                </button>
-                {pinEnabled && (
-                  <>
-                    <button type="button" className="btn btn-secondary" onClick={lockNow}>
-                      Bloquear agora
-                    </button>
-                    <button type="button" className="btn btn-danger" onClick={() => void handleDisablePin()}>
-                      Desativar PIN
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {pinEnabled && (
-              <div style={{ marginTop: 12, maxWidth: 260 }}>
-                <label className="field">
-                  <span className="field-label">Bloquear por inatividade</span>
-                  <select
-                    className="select"
-                    value={pinTimeout}
-                    onChange={(e) => void handleUpdatePinTimeout(Number(e.target.value))}
-                  >
-                    <option value={0}>Imediato (ao reabrir)</option>
-                    <option value={5}>Após 5 minutos</option>
-                    <option value={15}>Após 15 minutos</option>
-                    <option value={30}>Após 30 minutos</option>
-                  </select>
-                </label>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 4. BACKUP E TRANSFERÊNCIA CRIPTOGRAFADA */}
-      <section className="card" style={{ padding: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <Download size={18} color="var(--text-primary)" />
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Backup e Transferência entre PC e Celular</h2>
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-secondary" onClick={() => void handleExportJson()}>
             <Download size={15} />
-            <span>Exportar Backup Padrão (.json)</span>
+            <span>Exportar Padrão (.json)</span>
           </button>
 
           <button
@@ -616,8 +874,8 @@ export function SettingsPage() {
               setExportPassOpen(true);
             }}
           >
-            <Lock size={15} color="var(--text-primary)" />
-            <span>Exportar Protegido por Senha (.meridian)</span>
+            <Lock size={15} color="var(--accent-bronze)" />
+            <span>Exportar Criptografado (.meridian)</span>
           </button>
 
           <button
@@ -626,7 +884,7 @@ export function SettingsPage() {
             onClick={() => fileInputRef.current?.click()}
           >
             <Upload size={15} />
-            <span>Importar Backup (.json / .meridian)</span>
+            <span>Importar Backup</span>
           </button>
 
           <input
@@ -637,51 +895,32 @@ export function SettingsPage() {
             onChange={(e) => void handleFileChosen(e.target.files?.[0] || null)}
           />
         </div>
-
-        <div
-          className="card"
-          style={{
-            padding: 14,
-            backgroundColor: 'var(--bg-elevated)',
-            fontSize: '0.82rem',
-            color: 'var(--text-secondary)',
-          }}
-        >
-          <strong style={{ color: 'var(--text-primary)', display: 'block', marginBottom: 6 }}>
-            Como transferir dados com segurança entre PC e Celular (Custo R$ 0,00)
-          </strong>
-          <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <li>
-              Clique em <strong>Exportar Protegido por Senha (.meridian)</strong> e escolha uma senha forte. O
-              arquivo é cifrado no navegador com PBKDF2 (100.000 iterações) + AES-256-GCM.
-            </li>
-            <li>
-              Envie o arquivo <code>.meridian</code> para o outro dispositivo (Google Drive, e-mail, cabo USB ou
-              mensagens salvas).
-            </li>
-            <li>
-              No outro dispositivo, abra <strong>Configurações → Importar Backup</strong>, selecione o arquivo,
-              digite a senha e escolha <strong>Mesclar</strong> ou <strong>Substituir</strong>.
-            </li>
-          </ol>
-        </div>
       </section>
 
-      {/* 5. NOTIFICAÇÕES LOCAIS */}
+      {/* 6. NOTIFICAÇÕES LOCAIS (PC E CELULAR PWA) */}
       <section className="card" style={{ padding: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <Bell size={18} color="var(--text-primary)" />
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Notificações Locais do Navegador</h2>
+          <Bell size={18} color="var(--accent-bronze)" />
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>Notificações Locais (Notification API + PWA)</h2>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, cursor: 'pointer' }}>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              cursor: 'pointer',
+            }}
+          >
             <div>
               <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>
-                Ativar alertas locais ({notifPerm === 'unsupported' ? 'Não suportado' : `Permissão: ${notifPerm}`})
+                Ativar alertas locais (
+                {notifPerm === 'unsupported' ? 'Não suportado' : `Permissão: ${notifPerm}`})
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                A permissão só é solicitada quando você ativa esta opção manualmente.
+                Solicita permissão somente quando ativado manualmente.
               </div>
             </div>
             <input
@@ -696,7 +935,7 @@ export function SettingsPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 6 }}>
               <div>
                 <div className="field-label" style={{ marginBottom: 8 }}>
-                  Quando disparar alertas (Notification API + Service Worker PWA)
+                  Quando disparar alertas
                 </div>
                 <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: '0.86rem' }}>
                   {(
@@ -767,7 +1006,7 @@ export function SettingsPage() {
                     showToast(
                       ok
                         ? 'Notificação de teste disparada.'
-                        : 'Não foi possível disparar a notificação. Verifique as permissões do sistema.',
+                        : 'Não foi possível disparar a notificação. Verifique as permissões do navegador.',
                       ok ? 'success' : 'warning'
                     );
                   }}
@@ -778,39 +1017,13 @@ export function SettingsPage() {
               </div>
             </div>
           )}
-
-          <div
-            style={{
-              padding: 12,
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'var(--bg-elevated)',
-              fontSize: '0.78rem',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <strong>Limitações transparentes sem servidor push (Custo R$ 0,00):</strong>
-            <ul style={{ margin: '6px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <li>
-                <strong>Desktop (Chrome/Edge/Firefox):</strong> Alertas funcionam enquanto a aba ou PWA estiver
-                aberto.
-              </li>
-              <li>
-                <strong>Android (Chrome PWA):</strong> O sistema pode suspender abas em segundo plano; ao reabrir a
-                Meridian, itens vencidos aparecem no banner superior.
-              </li>
-              <li>
-                <strong>iOS (Safari PWA):</strong> O iOS não dispara timers locais com o app fechado sem servidor Web
-                Push; a verificação de vencidos ocorre automaticamente ao reabrir o app.
-              </li>
-            </ul>
-          </div>
         </div>
       </section>
 
       {/* Dialog: Atalho */}
       <Dialog
         open={linkModalOpen}
-        title={editingLink ? 'Editar Atalho' : 'Novo Atalho de Acesso Rápido'}
+        title={editingLink ? 'Editar Atalho' : 'Novo Atalho'}
         onClose={() => setLinkModalOpen(false)}
       >
         <form className="form-grid" onSubmit={(e) => void handleSaveLink(e)}>
@@ -895,9 +1108,6 @@ export function SettingsPage() {
       >
         <form className="form-grid" onSubmit={(e) => void handleExportEncrypted(e)}>
           {exportError && <div className="form-error">{exportError}</div>}
-          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-            Os dados serão criptografados localmente com PBKDF2 (100.000 iterações, SHA-256) e AES-256-GCM.
-          </p>
           <label className="field">
             <span className="field-label">Senha de proteção</span>
             <input
@@ -929,7 +1139,7 @@ export function SettingsPage() {
         </form>
       </Dialog>
 
-      {/* Dialog: Senha para Descriptografar Importação .meridian */}
+      {/* Dialog: Descriptografar Importação .meridian */}
       <Dialog
         open={importPassOpen}
         title="Descriptografar Arquivo .meridian"
@@ -959,7 +1169,7 @@ export function SettingsPage() {
         </form>
       </Dialog>
 
-      {/* Dialog: Pré-visualização de Importação (Mesclar ou Substituir) */}
+      {/* Dialog: Pré-visualização de Importação */}
       <Dialog
         open={Boolean(importPreview)}
         title="Pré-visualização do Backup"
@@ -971,7 +1181,7 @@ export function SettingsPage() {
         {importPreview && (
           <div className="form-grid">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className={`badge ${importPreview.encrypted ? 'badge-accent' : ''}`}>
+              <span className="badge badge-accent">
                 {importPreview.encrypted ? 'Arquivo .meridian (AES-256-GCM)' : 'Arquivo .json padrão'}
               </span>
               <span className="badge badge-success">Esquema validado</span>
@@ -994,11 +1204,6 @@ export function SettingsPage() {
               <div>Atividades: <strong>{importPreview.counts.academicActivities}</strong></div>
               <div>Atalhos: <strong>{importPreview.counts.appLinks}</strong></div>
             </div>
-
-            <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Ao escolher <strong>Substituir</strong>, a Meridian baixará automaticamente um backup de segurança dos
-              seus dados atuais antes da substituição.
-            </p>
 
             <div className="form-actions" style={{ flexWrap: 'wrap' }}>
               <button

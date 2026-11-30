@@ -5,6 +5,13 @@ import {
 } from '../database/db';
 import { loadAllData, type MeridianSnapshot } from '../database/repositories';
 import {
+  loadCloudSyncMeta,
+  pushEncryptedSyncNow,
+  syncWithCloudNow,
+  touchLocalUpdatedAt,
+  type CloudSyncMeta,
+} from '../services/cloudSyncService';
+import {
   checkAndFireUpcomingNotifications,
   computeOverdueSummary,
   type OverdueSummary,
@@ -17,6 +24,8 @@ const THEME_PREF_FLAG = 'meridian_cc_theme_pref_v1';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 export type QuickCreateTarget = 'reminder' | 'activity' | 'event' | null;
+export type CloudSyncStatus = 'disconnected' | 'idle' | 'syncing' | 'synced' | 'error';
+
 export interface QuickCreateRequest {
   target: Exclude<QuickCreateTarget, null>;
   date?: string;
@@ -32,7 +41,7 @@ export interface ToastMessage {
 interface AppContextValue {
   ready: boolean;
   data: MeridianSnapshot;
-  refreshData: () => Promise<void>;
+  refreshData: (opts?: { skipCloudPush?: boolean }) => Promise<void>;
   themePref: ThemePreference;
   resolvedTheme: ResolvedTheme;
   cycleTheme: () => void;
@@ -51,6 +60,10 @@ interface AppContextValue {
   quickCreateDate: string | undefined;
   triggerQuickCreate: (target: Exclude<QuickCreateTarget, null>, date?: string) => void;
   consumeQuickCreate: () => void;
+  cloudMeta: CloudSyncMeta;
+  cloudStatus: CloudSyncStatus;
+  refreshCloudMeta: () => void;
+  syncCloudNow: (silent?: boolean) => Promise<void>;
 }
 
 const emptySnapshot: MeridianSnapshot = {
@@ -103,17 +116,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [overdueBannerDismissed, setOverdueBannerDismissed] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [quickCreateReq, setQuickCreateReq] = useState<QuickCreateRequest | null>(null);
+
+  const [cloudMeta, setCloudMeta] = useState<CloudSyncMeta>(() => loadCloudSyncMeta());
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() =>
+    loadCloudSyncMeta().connected ? 'synced' : 'disconnected'
+  );
+
   const lastActivityRef = useRef<number>(Date.now());
   const initialLockCheckedRef = useRef(false);
+  const pushTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef(false);
 
-  // Sincronização automática do tema com o sistema operacional + alternância manual
+  // Sincronização automática do tema Claro (Marfim) / Escuro (Obsidiana)
   useEffect(() => {
     const apply = (mode: ResolvedTheme) => {
       setResolvedTheme(mode);
       document.documentElement.dataset.theme = mode;
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) {
-        meta.setAttribute('content', mode === 'dark' ? '#0B0D10' : '#F5F6F8');
+        meta.setAttribute('content', mode === 'dark' ? '#0F1012' : '#F2EFE9');
       }
     };
 
@@ -151,32 +172,109 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 3600);
   }, []);
 
-  const refreshData = useCallback(async () => {
-    const snapshot = await loadAllData();
-    setData(snapshot);
-
-    if (!initialLockCheckedRef.current) {
-      initialLockCheckedRef.current = true;
-      if (snapshot.userPreferences.privacyModeDefault) {
-        setPrivacyModeState(true);
-      }
-
-      const pinCfg = snapshot.userPreferences.pinConfig;
-      if (pinCfg.enabled && pinCfg.hash) {
-        const lastActiveRaw = Number(localStorage.getItem(LAST_ACTIVE_FLAG) || '0');
-        const elapsedMin = lastActiveRaw > 0 ? (Date.now() - lastActiveRaw) / 60000 : Infinity;
-        if (pinCfg.inactivityMinutes === 0 || elapsedMin >= pinCfg.inactivityMinutes) {
-          setIsLocked(true);
-        }
-      }
-    }
-
-    setReady(true);
+  const refreshCloudMeta = useCallback(() => {
+    const meta = loadCloudSyncMeta();
+    setCloudMeta(meta);
+    setCloudStatus(meta.connected ? 'synced' : 'disconnected');
   }, []);
 
+  const scheduleCloudPush = useCallback(() => {
+    const meta = loadCloudSyncMeta();
+    if (!meta.connected) return;
+    touchLocalUpdatedAt();
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+
+    pushTimerRef.current = window.setTimeout(async () => {
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setCloudStatus('syncing');
+      try {
+        await pushEncryptedSyncNow();
+        setCloudMeta(loadCloudSyncMeta());
+        setCloudStatus('synced');
+      } catch {
+        setCloudStatus('error');
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    }, 1500);
+  }, []);
+
+  const refreshData = useCallback(
+    async (opts?: { skipCloudPush?: boolean }) => {
+      const snapshot = await loadAllData();
+      setData(snapshot);
+
+      if (!initialLockCheckedRef.current) {
+        initialLockCheckedRef.current = true;
+        if (snapshot.userPreferences.privacyModeDefault) {
+          setPrivacyModeState(true);
+        }
+
+        const pinCfg = snapshot.userPreferences.pinConfig;
+        const hasAuth = Boolean(
+          pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
+        );
+        if (hasAuth) {
+          const timeoutMin =
+            typeof pinCfg.inactivityMinutes === 'number' ? pinCfg.inactivityMinutes : 10;
+          const lastActiveRaw = Number(localStorage.getItem(LAST_ACTIVE_FLAG) || '0');
+          const elapsedMin = lastActiveRaw > 0 ? (Date.now() - lastActiveRaw) / 60000 : Infinity;
+          if (timeoutMin === 0 || elapsedMin >= timeoutMin) {
+            setIsLocked(true);
+          }
+        }
+      } else if (!opts?.skipCloudPush) {
+        scheduleCloudPush();
+      }
+
+      setReady(true);
+    },
+    [scheduleCloudPush]
+  );
+
+  const syncCloudNow = useCallback(
+    async (silent = false) => {
+      const meta = loadCloudSyncMeta();
+      if (!meta.connected || syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setCloudStatus('syncing');
+      try {
+        const res = await syncWithCloudNow();
+        setCloudMeta(loadCloudSyncMeta());
+        setCloudStatus('synced');
+        if (res.updatedLocally) {
+          await refreshData({ skipCloudPush: true });
+        }
+        if (!silent) {
+          showToast('Nuvem sincronizada com criptografia AES-256-GCM.', 'success');
+        }
+      } catch (err) {
+        setCloudStatus('error');
+        if (!silent) {
+          showToast(
+            err instanceof Error ? err.message : 'Erro ao sincronizar com a nuvem.',
+            'danger'
+          );
+        }
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [refreshData, showToast]
+  );
+
   useEffect(() => {
-    void refreshData();
+    void refreshData({ skipCloudPush: true });
   }, [refreshData]);
+
+  // Sincronização automática ao abrir o app (quando desbloqueado e conectado)
+  useEffect(() => {
+    if (!ready || isLocked) return;
+    if (loadCloudSyncMeta().connected) {
+      void syncCloudNow(true);
+    }
+  }, [ready, isLocked, syncCloudNow]);
 
   useEffect(() => {
     if (privacyMode) {
@@ -200,7 +298,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const lockNow = useCallback(() => {
-    if (data.userPreferences.pinConfig.enabled && data.userPreferences.pinConfig.hash) {
+    const pinCfg = data.userPreferences.pinConfig;
+    const hasAuth = Boolean(
+      pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
+    );
+    if (hasAuth) {
       setIsLocked(true);
     }
   }, [data.userPreferences.pinConfig]);
@@ -215,11 +317,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setIsLocked(false);
   }, []);
 
+  // Monitoramento de inatividade (padrão 10 minutos) + sincronização ao retornar
   useEffect(() => {
     const pinCfg = data.userPreferences.pinConfig;
-    if (!pinCfg.enabled || !pinCfg.hash) {
+    const hasAuth = Boolean(
+      pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
+    );
+    const timeoutMin =
+      typeof pinCfg.inactivityMinutes === 'number' ? pinCfg.inactivityMinutes : 10;
+
+    if (!hasAuth) {
       setIsLocked(false);
-      return;
     }
 
     const markActive = () => {
@@ -238,30 +346,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         const elapsedMin = (Date.now() - lastActivityRef.current) / 60000;
-        if (pinCfg.inactivityMinutes === 0 || elapsedMin >= pinCfg.inactivityMinutes) {
+        if (hasAuth && (timeoutMin === 0 || elapsedMin >= timeoutMin)) {
           setIsLocked(true);
+        } else if (loadCloudSyncMeta().connected) {
+          void syncCloudNow(true);
         }
       } else {
         lastActivityRef.current = Date.now();
+        try {
+          localStorage.setItem(LAST_ACTIVE_FLAG, String(Date.now()));
+        } catch {
+          // ignora
+        }
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
     const interval = window.setInterval(() => {
-      if (pinCfg.inactivityMinutes > 0 && !isLocked) {
+      if (hasAuth && timeoutMin > 0 && !isLocked) {
         const elapsedMin = (Date.now() - lastActivityRef.current) / 60000;
-        if (elapsedMin >= pinCfg.inactivityMinutes) {
+        if (elapsedMin >= timeoutMin) {
           setIsLocked(true);
         }
       }
-    }, 30_000);
+    }, 15_000);
 
     return () => {
       events.forEach((ev) => window.removeEventListener(ev, markActive));
       document.removeEventListener('visibilitychange', handleVisibility);
       window.clearInterval(interval);
     };
-  }, [data.userPreferences.pinConfig, isLocked]);
+  }, [data.userPreferences.pinConfig, isLocked, syncCloudNow]);
 
   useEffect(() => {
     if (!ready) return;
@@ -304,6 +419,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         quickCreateDate: quickCreateReq?.date,
         triggerQuickCreate: (target, date) => setQuickCreateReq({ target, date }),
         consumeQuickCreate: () => setQuickCreateReq(null),
+        cloudMeta,
+        cloudStatus,
+        refreshCloudMeta,
+        syncCloudNow,
       }}
     >
       {children}

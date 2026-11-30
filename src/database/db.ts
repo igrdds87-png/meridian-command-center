@@ -16,6 +16,7 @@ export const DB_NAME = 'MeridianDB';
 export const DB_VERSION = 3;
 
 export const FINANCIAL_APP_URL = 'https://igrdds87-png.github.io/grana-site/';
+export const DEFAULT_ASSISTANT_URL = 'https://gemini.google.com/';
 export const CEJUSC_APP_URL = 'https://igrdds87-png.github.io/cejusc-empresarial/';
 export const AVA_CEAP_URL = 'https://ava.ceap.br/form-login.php';
 export const OFFICIAL_CALENDAR_PDF_ID = 'official-academic-calendar';
@@ -51,14 +52,16 @@ export const DEFAULT_APP_LINKS: AppLink[] = [
 ];
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
-  assistantUrl: '',
+  assistantUrl: DEFAULT_ASSISTANT_URL,
   academicPortalUrl: AVA_CEAP_URL,
   privacyModeDefault: false,
   pinConfig: {
     enabled: false,
     salt: '',
     hash: '',
-    inactivityMinutes: 15,
+    inactivityMinutes: 10,
+    biometricEnabled: false,
+    biometricCredentialId: '',
   },
 };
 
@@ -266,13 +269,15 @@ export async function ensureInitialStores(): Promise<void> {
     await db.put('userPreferences', { key: 'preferences', value: DEFAULT_USER_PREFERENCES });
   } else {
     const current = prefRow.value as Partial<UserPreferences>;
-    if (!current.academicPortalUrl) {
+    const needsUpdate = !current.academicPortalUrl || !current.assistantUrl;
+    if (needsUpdate) {
       await db.put('userPreferences', {
         key: 'preferences',
         value: {
           ...DEFAULT_USER_PREFERENCES,
           ...current,
-          academicPortalUrl: AVA_CEAP_URL,
+          assistantUrl: current.assistantUrl || DEFAULT_ASSISTANT_URL,
+          academicPortalUrl: current.academicPortalUrl || AVA_CEAP_URL,
         },
       });
     }

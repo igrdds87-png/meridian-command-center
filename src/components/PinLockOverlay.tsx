@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { Delete, Lock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Delete, Fingerprint, Lock } from 'lucide-react';
 import { useApp } from '../app/AppContext';
+import { verifyDeviceBiometric } from '../services/biometricService';
 import { verifyPinWithSalt } from '../services/cryptoService';
 import { MeridianLogo } from './MeridianLogo';
 
@@ -11,9 +12,36 @@ export function PinLockOverlay() {
   const [checking, setChecking] = useState(false);
 
   const pinCfg = data.userPreferences.pinConfig;
-  if (!isLocked || !pinCfg.enabled || !pinCfg.hash) return null;
+  const biometricReady = Boolean(pinCfg.biometricEnabled && pinCfg.biometricCredentialId);
+  const hasLock = Boolean(pinCfg.enabled && (pinCfg.hash || biometricReady));
 
-  const handleVerify = async (candidate: string) => {
+  useEffect(() => {
+    if (!isLocked) {
+      setDigits('');
+      setError('');
+    }
+  }, [isLocked]);
+
+  if (!isLocked || !hasLock) return null;
+
+  const handleBiometricUnlock = async () => {
+    if (!pinCfg.biometricCredentialId || checking) return;
+    setChecking(true);
+    setError('');
+    try {
+      const ok = await verifyDeviceBiometric(pinCfg.biometricCredentialId);
+      if (ok) {
+        unlockSession();
+      } else {
+        setError('Biometria não confirmada. Tente novamente ou use seu PIN.');
+      }
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleVerifyPin = async (candidate: string) => {
+    if (!pinCfg.hash) return;
     if (candidate.length < 4) {
       setError('Digite seu PIN de 4 a 6 dígitos.');
       return;
@@ -65,38 +93,35 @@ export function PinLockOverlay() {
         className="card"
         style={{
           width: '100%',
-          maxWidth: 360,
+          maxWidth: 368,
           padding: 30,
-          borderRadius: 'var(--radius-lg)',
+          borderRadius: 'var(--radius-bento)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           gap: 18,
+          ['--emblem-cutout' as string]: 'var(--bg-surface)',
         }}
       >
-        <MeridianLogo size={36} stacked />
+        <MeridianLogo size={54} stacked showSubtitle />
 
         <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-          <Lock size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-          Digite seu PIN local para continuar
+          <Lock size={13} style={{ verticalAlign: '-2px', marginRight: 5, color: 'var(--accent-bronze)' }} />
+          {biometricReady ? 'Desbloqueie com Biometria ou PIN' : 'Digite seu PIN local para continuar'}
         </div>
 
-        {/* Indicador de dígitos */}
-        <div style={{ display: 'flex', gap: 10, minHeight: 16, alignItems: 'center' }}>
-          {[0, 1, 2, 3, 4, 5].map((idx) => (
-            <span
-              key={idx}
-              style={{
-                width: 11,
-                height: 11,
-                borderRadius: '50%',
-                backgroundColor: idx < digits.length ? 'var(--text-primary)' : 'transparent',
-                border: `1.5px solid ${idx < digits.length ? 'var(--text-primary)' : 'var(--border-strong)'}`,
-                opacity: idx >= 4 && digits.length <= idx ? 0.35 : 1,
-              }}
-            />
-          ))}
-        </div>
+        {biometricReady && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', maxWidth: 260 }}
+            disabled={checking}
+            onClick={() => void handleBiometricUnlock()}
+          >
+            <Fingerprint size={18} />
+            <span>{checking ? 'Verificando...' : 'Desbloquear com Biometria'}</span>
+          </button>
+        )}
 
         {error && (
           <div className="form-error" style={{ width: '100%', textAlign: 'center' }}>
@@ -104,63 +129,84 @@ export function PinLockOverlay() {
           </div>
         )}
 
-        {/* Teclado numérico */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: 10,
-            width: '100%',
-            maxWidth: 256,
-          }}
-        >
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => (
-            <button
-              key={n}
-              type="button"
-              className="btn btn-secondary"
-              style={{ height: 52, fontSize: '1.1rem' }}
-              onClick={() => appendDigit(n)}
-            >
-              {n}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ height: 52 }}
-            onClick={() => setDigits('')}
-          >
-            Limpar
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ height: 52, fontSize: '1.1rem' }}
-            onClick={() => appendDigit('0')}
-          >
-            0
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ height: 52 }}
-            onClick={removeLast}
-            aria-label="Apagar último dígito"
-          >
-            <Delete size={18} />
-          </button>
-        </div>
+        {pinCfg.hash && (
+          <>
+            <div style={{ display: 'flex', gap: 10, minHeight: 16, alignItems: 'center' }}>
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <span
+                  key={idx}
+                  style={{
+                    width: 11,
+                    height: 11,
+                    borderRadius: '50%',
+                    backgroundColor: idx < digits.length ? 'var(--accent-bronze)' : 'transparent',
+                    border: `1.5px solid ${
+                      idx < digits.length ? 'var(--accent-bronze)' : 'var(--border-strong)'
+                    }`,
+                    opacity: idx >= 4 && digits.length <= idx ? 0.35 : 1,
+                  }}
+                />
+              ))}
+            </div>
 
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ width: '100%', maxWidth: 256 }}
-          disabled={digits.length < 4 || checking}
-          onClick={() => void handleVerify(digits)}
-        >
-          {checking ? 'Verificando...' : 'Desbloquear'}
-        </button>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 10,
+                width: '100%',
+                maxWidth: 260,
+              }}
+            >
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 50, fontSize: '1.08rem' }}
+                  onClick={() => appendDigit(n)}
+                >
+                  {n}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ height: 50 }}
+                onClick={() => setDigits('')}
+              >
+                Limpar
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ height: 50, fontSize: '1.08rem' }}
+                onClick={() => appendDigit('0')}
+              >
+                0
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ height: 50 }}
+                onClick={removeLast}
+                aria-label="Apagar último dígito"
+              >
+                <Delete size={18} />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`btn ${biometricReady ? 'btn-secondary' : 'btn-primary'}`}
+              style={{ width: '100%', maxWidth: 260 }}
+              disabled={digits.length < 4 || checking}
+              onClick={() => void handleVerifyPin(digits)}
+            >
+              {checking ? 'Verificando...' : 'Desbloquear com PIN'}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

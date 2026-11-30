@@ -139,7 +139,9 @@ export interface PinConfig {
   enabled: boolean;
   salt: string;
   hash: string;
-  inactivityMinutes: number; // 0 = imediato ao reabrir, 5, 15, 30
+  inactivityMinutes: number; // 0 = imediato ao reabrir, 1, 5, 10 (padrão), 30
+  biometricEnabled?: boolean;
+  biometricCredentialId?: string;
 }
 
 export interface UserPreferences {

@@ -1,7 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#111318" />
-  <circle cx="256" cy="256" r="142" stroke="#F3F4F6" stroke-width="16" />
-  <line x1="256" y1="64" x2="256" y2="448" stroke="#F3F4F6" stroke-width="16" stroke-linecap="round" />
-  <line x1="108" y1="338" x2="404" y2="174" stroke="#F3F4F6" stroke-opacity="0.65" stroke-width="16" stroke-linecap="round" />
-  <circle cx="256" cy="256" r="24" fill="#F3F4F6" />
+  <rect width="512" height="512" rx="112" fill="#B3925D" />
+  <g transform="translate(56, 56) scale(3.333)">
+    <path d="M52 24 L27 16 L33 41 L12 60 L33 79 L27 104 L52 96" stroke="#FAF8F5" stroke-width="4.8" stroke-linejoin="miter" stroke-miterlimit="3" />
+    <path d="M68 24 L93 16 L87 41 L108 60 L87 79 L93 104 L68 96" stroke="#FAF8F5" stroke-width="4.8" stroke-linejoin="miter" stroke-miterlimit="3" />
+    <path d="M48 35 L39 39 L39 51 L48 55" stroke="#FAF8F5" stroke-width="3.6" stroke-linejoin="miter" />
+    <path d="M48 85 L39 81 L39 69 L48 65" stroke="#FAF8F5" stroke-width="3.6" stroke-linejoin="miter" />
+    <path d="M72 35 L81 39 L81 51 L72 55" stroke="#FAF8F5" stroke-width="3.6" stroke-linejoin="miter" />
+    <path d="M72 85 L81 81 L81 69 L72 65" stroke="#FAF8F5" stroke-width="3.6" stroke-linejoin="miter" />
+    <path d="M54 10 H66 L69 89 L60 112 L51 89 Z" fill="#FAF8F5" />
+    <circle cx="60" cy="21" r="4.6" fill="#B3925D" />
+    <line x1="60" y1="30" x2="60" y2="100" stroke="#B3925D" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="21" y1="60" x2="99" y2="60" stroke="#FAF8F5" stroke-width="3.2" />
+    <line x1="50" y1="60" x2="70" y2="60" stroke="#B3925D" stroke-width="2.5" />
+    <polygon points="15,60 28,53 28,67" fill="#FAF8F5" />
+    <polygon points="105,60 92,53 92,67" fill="#FAF8F5" />
+  </g>
 </svg>
