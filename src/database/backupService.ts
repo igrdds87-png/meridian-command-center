@@ -4,6 +4,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_REMINDER_LISTS,
   DEFAULT_USER_PREFERENCES,
+  OFFICIAL_CALENDAR_PDF_ID,
   getDb,
 } from './db';
 import { loadAllData } from './repositories';
@@ -25,13 +26,53 @@ import type {
   RecurrenceRule,
   Reminder,
   ReminderList,
+  SerializedPdfDocument,
+  StoredPdfDocument,
   UserPreferences,
 } from './types';
 import { decryptBackupEnvelope, encryptBackupPayload } from '../services/cryptoService';
 import { isSafeHttpsUrl } from '../services/urlValidation';
 import { getTodayStr, isValidDateStr, isValidTimeStr } from '../utils/dates';
 
-export const MAX_BACKUP_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_BACKUP_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB (inclui PDF do calendário acadêmico)
+const MAX_SYNC_PDF_BASE64_LEN = 12 * 1024 * 1024; // ~8 MB em binário
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+function sanitizeSerializedPdf(raw: unknown): SerializedPdfDocument | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const dataBase64 = typeof d.dataBase64 === 'string' ? d.dataBase64.trim() : '';
+  if (!dataBase64 || dataBase64.length > MAX_SYNC_PDF_BASE64_LEN) return null;
+  const filename = asCleanStr(d.filename, 260, 'calendario-academico.pdf');
+  const sizeBytes = Number(d.sizeBytes);
+  return {
+    id: OFFICIAL_CALENDAR_PDF_ID,
+    filename,
+    mimeType: 'application/pdf',
+    sizeBytes: Number.isFinite(sizeBytes) && sizeBytes > 0 ? Math.trunc(sizeBytes) : Math.floor((dataBase64.length * 3) / 4),
+    dataBase64,
+    uploadedAt: asTimestamp(d.uploadedAt),
+  };
+}
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -416,6 +457,10 @@ export function validateAndSanitizeBackup(rawInput: unknown): MeridianBackupPayl
       userPreferences: sanitizePreferences(data.userPreferences),
       notificationSettings: sanitizeNotificationSettings(data.notificationSettings),
       finance: sanitizeFinanceData(data.finance),
+      officialCalendarPdf:
+        data.officialCalendarPdf === undefined
+          ? undefined
+          : sanitizeSerializedPdf(data.officialCalendarPdf),
     },
   };
 }
@@ -428,13 +473,32 @@ export async function buildBackupPayload(): Promise<MeridianBackupPayload> {
     pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
   };
 
+  const serializedPdf: SerializedPdfDocument | null = snapshot.officialCalendarPdf
+    ? {
+        id: snapshot.officialCalendarPdf.id || OFFICIAL_CALENDAR_PDF_ID,
+        filename: snapshot.officialCalendarPdf.filename,
+        mimeType: 'application/pdf',
+        sizeBytes: snapshot.officialCalendarPdf.sizeBytes,
+        dataBase64: arrayBufferToBase64(snapshot.officialCalendarPdf.data),
+        uploadedAt: snapshot.officialCalendarPdf.uploadedAt,
+      }
+    : null;
+
   return {
     app: 'MERIDIAN_COMMAND_CENTER',
     version: 1,
     exportedAt: new Date().toISOString(),
     data: {
-      ...snapshot,
+      reminders: snapshot.reminders,
+      reminderLists: snapshot.reminderLists,
+      academicSubjects: snapshot.academicSubjects,
+      academicActivities: snapshot.academicActivities,
+      calendarEvents: snapshot.calendarEvents,
+      appLinks: snapshot.appLinks,
       userPreferences: sanitizedPrefs,
+      notificationSettings: snapshot.notificationSettings,
+      finance: snapshot.finance,
+      officialCalendarPdf: serializedPdf,
     },
   };
 }
@@ -539,6 +603,7 @@ export async function applyImportedBackup(
       'reminderLists',
       'academicSubjects',
       'academicActivities',
+      'academicDocuments',
       'calendarEvents',
       'appLinks',
       'userPreferences',
@@ -574,6 +639,25 @@ export async function applyImportedBackup(
   }
   for (const link of payload.data.appLinks) {
     await tx.objectStore('appLinks').put(link);
+  }
+
+  // Restaura ou remove o PDF do Calendário Acadêmico sincronizado na nuvem
+  if (payload.data.officialCalendarPdf) {
+    try {
+      const pdfRec: StoredPdfDocument = {
+        id: OFFICIAL_CALENDAR_PDF_ID,
+        filename: payload.data.officialCalendarPdf.filename,
+        mimeType: 'application/pdf',
+        sizeBytes: payload.data.officialCalendarPdf.sizeBytes,
+        data: base64ToArrayBuffer(payload.data.officialCalendarPdf.dataBase64),
+        uploadedAt: payload.data.officialCalendarPdf.uploadedAt,
+      };
+      await tx.objectStore('academicDocuments').put(pdfRec);
+    } catch {
+      // ignora caso o base64 esteja corrompido
+    }
+  } else if (mode === 'replace' && payload.data.officialCalendarPdf === null) {
+    await tx.objectStore('academicDocuments').delete(OFFICIAL_CALENDAR_PDF_ID);
   }
 
   // Mescla ou substitui dados financeiros no IndexedDB

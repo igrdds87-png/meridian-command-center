@@ -266,11 +266,11 @@ export async function deleteAcademicActivity(id: string): Promise<void> {
   await db.delete('academicActivities', id);
 }
 
-const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB local IndexedDB safety limit
+const MAX_PDF_BYTES = 8 * 1024 * 1024; // 8 MB (compatível com sincronização criptografada na nuvem)
 
 export async function saveOfficialCalendarPdf(file: File): Promise<StoredPdfDocument> {
   if (file.size > MAX_PDF_BYTES) {
-    throw new Error('O PDF excede o limite de 20 MB para armazenamento local.');
+    throw new Error('O PDF excede o limite de 8 MB para sincronização na nuvem.');
   }
   const buffer = await file.arrayBuffer();
   const header = new Uint8Array(buffer.slice(0, 5));

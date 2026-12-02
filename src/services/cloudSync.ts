@@ -73,8 +73,12 @@ function ensureWebCrypto(): Crypto {
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
   let s = '';
-  for (let i = 0; i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    s += String.fromCharCode(...chunk);
+  }
   return btoa(s);
 }
 
@@ -461,6 +465,17 @@ export function mergeMeridianPayloads(
     },
   };
 
+  // Mescla inteligente do PDF do Calendário Acadêmico (PC ↔ Celular)
+  const newerPdf = newer.data.officialCalendarPdf;
+  const olderPdf = older.data.officialCalendarPdf;
+  let mergedPdf = newerPdf ?? olderPdf ?? null;
+  if (newerPdf && olderPdf) {
+    mergedPdf = (newerPdf.uploadedAt || 0) >= (olderPdf.uploadedAt || 0) ? newerPdf : olderPdf;
+  } else if (newerPdf === null && olderPdf) {
+    const newerExportTs = Date.parse(newer.exportedAt || '') || 0;
+    mergedPdf = newerExportTs > (olderPdf.uploadedAt || 0) ? null : olderPdf;
+  }
+
   return {
     app: 'MERIDIAN_COMMAND_CENTER',
     version: 1,
@@ -484,6 +499,7 @@ export function mergeMeridianPayloads(
         ...newer.data.notificationSettings,
       },
       finance: mergedFinance,
+      officialCalendarPdf: mergedPdf,
     },
   };
 }

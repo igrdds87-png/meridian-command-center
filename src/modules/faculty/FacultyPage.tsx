@@ -312,7 +312,7 @@ export function FacultyPage() {
     try {
       await saveOfficialCalendarPdf(file);
       await refreshData();
-      showToast('Calendário Acadêmico em PDF salvo localmente.', 'success');
+      showToast('Calendário Acadêmico em PDF salvo e enviado para a nuvem.', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Não foi possível importar o PDF.', 'danger');
     } finally {
@@ -729,7 +729,7 @@ export function FacultyPage() {
         <ConfirmDialog
           open={confirmRemovePdf}
           title="Remover PDF do Calendário Acadêmico"
-          message="Deseja remover o arquivo PDF salvo localmente neste dispositivo?"
+          message="Deseja remover o arquivo PDF do Calendário Acadêmico deste dispositivo e da nuvem?"
           confirmLabel="Remover PDF"
           onCancel={() => setConfirmRemovePdf(false)}
           onConfirm={async () => {
@@ -1093,8 +1093,8 @@ export function FacultyPage() {
                     <strong style={{ fontSize: '0.94rem' }}>{data.officialCalendarPdf.filename}</strong>
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                    Salvo localmente no dispositivo ({formatBytes(data.officialCalendarPdf.sizeBytes)}) ·
-                    100% offline
+                    Sincronizado na nuvem criptografada ({formatBytes(data.officialCalendarPdf.sizeBytes)}) ·
+                    PC ↔ Celular
                   </div>
                 </div>
 
@@ -1137,7 +1137,7 @@ export function FacultyPage() {
             <EmptyState
               icon={<FileText size={22} />}
               title="Nenhum PDF do Calendário Acadêmico importado"
-              description="Importe o calendário oficial da faculdade em .pdf. Ele fica armazenado localmente no IndexedDB do dispositivo (sem servidor) e abre embutido aqui."
+              description="Importe o calendário oficial da faculdade em .pdf (até 8 MB). Ele é criptografado e sincronizado na sua nuvem privada para abrir tanto no computador quanto no celular."
               action={
                 <button
                   type="button"

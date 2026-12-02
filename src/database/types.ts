@@ -98,6 +98,15 @@ export interface StoredPdfDocument {
   uploadedAt: number;
 }
 
+export interface SerializedPdfDocument {
+  id: string; // 'official-academic-calendar'
+  filename: string;
+  mimeType: 'application/pdf';
+  sizeBytes: number;
+  dataBase64: string;
+  uploadedAt: number;
+}
+
 export type CalendarEventCategory =
   | 'Pessoal'
   | 'Audiência'
@@ -210,5 +219,6 @@ export interface MeridianBackupPayload {
     userPreferences: UserPreferences;
     notificationSettings: NotificationSettings;
     finance: FinanceData;
+    officialCalendarPdf?: SerializedPdfDocument | null;
   };
 }
