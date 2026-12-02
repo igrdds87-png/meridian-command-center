@@ -68,9 +68,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   academicPortalUrl: AVA_CEAP_URL,
   privacyModeDefault: false,
   pinConfig: {
-    enabled: false,
-    salt: '',
-    hash: '',
+    enabled: true,
+    salt: '7f4c9a2e1b8d6035a9e24c7f10b58d3e',
+    hash: 'a61b312247f7341ae2df137b2f3e4631972fecb720d1f90b2d7580afba371100',
     inactivityMinutes: 10,
     biometricEnabled: false,
     biometricCredentialId: '',

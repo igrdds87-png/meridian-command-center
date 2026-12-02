@@ -1761,12 +1761,14 @@
    ========================================================================== */
 .header-subtle-gear,
 .header-subtle-btn {
-  width: 28px !important;
-  height: 28px !important;
-  min-width: 28px !important;
-  min-height: 28px !important;
-  opacity: 0.24;
-  transition: opacity 200ms ease, transform 200ms ease, color 200ms ease;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  color: var(--text-primary) !important;
+  opacity: 0.72;
+  border-radius: 999px;
+  transition: opacity 180ms ease, background-color 180ms ease, transform 180ms ease;
 }
 
 .header-subtle-gear:hover,
@@ -1774,14 +1776,71 @@
 .header-subtle-gear.active,
 .header-subtle-btn:hover,
 .header-subtle-btn:focus-visible {
-  opacity: 0.85;
+  opacity: 1;
+  background-color: var(--surface-subtle);
+}
+
+.header-pending-inline {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 450;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.header-pending-inline:hover {
+  background-color: var(--surface-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.header-pending-inline.has-pending {
+  color: var(--text-primary);
+}
+
+.minimal-status-dot.pulse-red {
+  animation: meridianPulseRed 2.1s ease-in-out infinite;
+}
+
+@keyframes meridianPulseRed {
+  0%, 100% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-danger) 24%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--status-danger) 10%, transparent);
+  }
+}
+
+/* Transição fluida para baixo ao abrir qualquer módulo diretamente */
+.page-slide-enter {
+  animation: meridianSlideDownIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes meridianSlideDownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .minimal-home {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 4px;
+  padding-top: 18px;
 }
 
 .minimal-status-wrap {

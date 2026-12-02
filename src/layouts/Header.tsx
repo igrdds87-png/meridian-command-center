@@ -6,7 +6,7 @@ import { MeridianLogo } from '../components/MeridianLogo';
 import { formatHeaderDatePtBr, formatLocalTime } from '../utils/dates';
 
 export function Header() {
-  const { data, lockNow } = useApp();
+  const { data, lockNow, overdueSummary } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const [now, setNow] = useState(() => new Date());
@@ -23,12 +23,13 @@ export function Header() {
   const dateLabel = formatHeaderDatePtBr(now);
   const timeLabel = formatLocalTime(now);
   const isSettings = location.pathname === '/configuracoes';
+  const hasImmediatePending = overdueSummary.total > 0;
 
   return (
     <header className="meridian-header">
       <div className="meridian-header-inner">
         <div className="meridian-header-top">
-          {/* Esquerda: apenas bloqueio (se PIN estiver ativo) */}
+          {/* Esquerda: bloqueio rápido (se PIN/Biometria estiver ativo) */}
           <div className="meridian-header-left">
             {lockActive && (
               <button
@@ -38,7 +39,7 @@ export function Header() {
                 title="Bloquear Tela"
                 aria-label="Bloquear Tela"
               >
-                <Lock size={14} strokeWidth={1.6} />
+                <Lock size={16} strokeWidth={1.75} />
               </button>
             )}
           </div>
@@ -53,7 +54,7 @@ export function Header() {
             <MeridianLogo size={38} />
           </button>
 
-          {/* Direita: apenas engrenagem discreta (nuvem e tema ficam dentro das Configurações) */}
+          {/* Direita: engrenagem nítida e confortável (nuvem e tema dentro das Configurações) */}
           <div className="meridian-header-right">
             <button
               type="button"
@@ -62,13 +63,13 @@ export function Header() {
               title="Configurações"
               aria-label="Configurações"
             >
-              <Settings size={14} strokeWidth={1.6} />
+              <Settings size={17} strokeWidth={1.8} />
               {isSettings && <span className="header-bare-dot" aria-hidden="true" />}
             </button>
           </div>
         </div>
 
-        {/* Faixa Editorial: Saudação + Data + Relógio Tabular */}
+        {/* Faixa Editorial: Saudação + Data/Hora + Indicador Minimalista de Pendências */}
         <div className="cockpit-meta-strip">
           <div className="cockpit-greeting">Bem-vindo, Senhor Igor</div>
           <div className="cockpit-clock-line">
@@ -79,6 +80,28 @@ export function Header() {
               <span>{timeLabel}</span>
             </span>
           </div>
+
+          <button
+            type="button"
+            className={`header-pending-inline ${hasImmediatePending ? 'has-pending' : 'clear'}`}
+            onClick={() =>
+              navigate(
+                overdueSummary.overdueReminders > 0
+                  ? '/lembretes'
+                  : overdueSummary.overdueAcademic > 0
+                    ? '/faculdade'
+                    : '/agenda'
+              )
+            }
+          >
+            <span
+              className={`minimal-status-dot ${hasImmediatePending ? 'danger pulse-red' : 'ok'}`}
+              aria-hidden="true"
+            />
+            <span>
+              {hasImmediatePending ? 'Você tem pendências imediatas' : 'Sem pendências imediatas'}
+            </span>
+          </button>
         </div>
       </div>
     </header>

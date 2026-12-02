@@ -23,8 +23,6 @@ export function PinLockOverlay() {
     }
   }, [isLocked]);
 
-  if (!isLocked || !hasLock) return null;
-
   const handleBiometricUnlock = async () => {
     if (!pinCfg.biometricCredentialId || checking) return;
     primeIntroVideoForAudio();
@@ -68,13 +66,37 @@ export function PinLockOverlay() {
   const appendDigit = (d: string) => {
     if (checking || digits.length >= 6) return;
     setError('');
-    setDigits((prev) => prev + d);
+    const next = digits + d;
+    setDigits(next);
+    if (next.length === 4 && pinCfg.hash) {
+      void handleVerifyPin(next);
+    }
   };
 
   const removeLast = () => {
     setError('');
     setDigits((prev) => prev.slice(0, -1));
   };
+
+  useEffect(() => {
+    if (!isLocked || !hasLock) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        appendDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        removeLast();
+      } else if (e.key === 'Enter' && digits.length >= 4) {
+        e.preventDefault();
+        void handleVerifyPin(digits);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  if (!isLocked || !hasLock) return null;
 
   return (
     <div
