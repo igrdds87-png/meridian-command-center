@@ -47,6 +47,7 @@ interface AppContextValue {
   refreshData: (opts?: { skipCloudPush?: boolean }) => Promise<void>;
   themePref: ThemePreference;
   resolvedTheme: ResolvedTheme;
+  setThemePref: (pref: ThemePreference) => void;
   cycleTheme: () => void;
   isLocked: boolean;
   lockNow: () => void;
@@ -463,6 +464,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         refreshData,
         themePref,
         resolvedTheme,
+        setThemePref,
         cycleTheme,
         isLocked,
         lockNow,

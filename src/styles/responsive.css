@@ -1754,3 +1754,308 @@
   background-color: rgba(14, 16, 20, 0.7);
   color: #ffffff;
 }
+
+
+/* ==========================================================================
+   HOME MINIMALISTA MERIDIAN — BARRA HORIZONTAL + GAVETA COM TRANSIÇÃO SUAVE
+   ========================================================================== */
+.header-subtle-gear,
+.header-subtle-btn {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  opacity: 0.24;
+  transition: opacity 200ms ease, transform 200ms ease, color 200ms ease;
+}
+
+.header-subtle-gear:hover,
+.header-subtle-gear:focus-visible,
+.header-subtle-gear.active,
+.header-subtle-btn:hover,
+.header-subtle-btn:focus-visible {
+  opacity: 0.85;
+}
+
+.minimal-home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 4px;
+}
+
+.minimal-status-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 34px;
+}
+
+.minimal-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 450;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.minimal-status-pill:hover {
+  background-color: var(--surface-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.minimal-status-pill.has-pending {
+  color: var(--text-primary);
+}
+
+.minimal-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.minimal-status-dot.ok {
+  background-color: var(--accent-bronze);
+  opacity: 0.65;
+}
+
+.minimal-status-dot.danger {
+  background-color: var(--status-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-danger) 18%, transparent);
+}
+
+.minimal-dock-section {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.minimal-flow-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  flex-wrap: nowrap;
+}
+
+.minimal-flow-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+}
+
+.minimal-flow-chip:hover {
+  color: var(--text-primary);
+  transform: translateY(-2px);
+}
+
+.minimal-flow-chip.active {
+  color: var(--text-primary);
+}
+
+.minimal-flow-circle {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  transition: border-color 200ms ease, background-color 200ms ease, color 200ms ease,
+    box-shadow 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.minimal-flow-chip:hover .minimal-flow-circle {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.minimal-flow-chip.active .minimal-flow-circle {
+  border-color: var(--accent-bronze);
+  background-color: color-mix(in srgb, var(--accent-bronze) 10%, var(--surface-card));
+  color: var(--accent-bronze);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--accent-bronze) 55%, transparent);
+  transform: scale(1.04);
+}
+
+.quick-orb-circle {
+  background-color: var(--surface-subtle);
+}
+
+.minimal-chip-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--surface-card);
+}
+
+.minimal-chip-dot.danger {
+  background-color: var(--status-danger);
+}
+
+.minimal-chip-dot.bronze {
+  background-color: var(--accent-bronze);
+}
+
+.minimal-flow-label {
+  font-size: 0.74rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.minimal-flow-divider {
+  width: 1px;
+  height: 28px;
+  margin-top: 14px;
+  background-color: var(--border-subtle);
+  flex-shrink: 0;
+}
+
+/* Transição suave puxando para baixo */
+.minimal-drawer-shell {
+  width: 100%;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-8px);
+  margin-top: 0;
+  pointer-events: none;
+  transition: grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease,
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.minimal-drawer-shell.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  margin-top: 22px;
+  pointer-events: auto;
+}
+
+.minimal-drawer-inner {
+  overflow: hidden;
+}
+
+.minimal-drawer-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 18px 20px;
+}
+
+.minimal-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.minimal-drawer-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-bronze);
+  margin-bottom: 4px;
+}
+
+.minimal-drawer-title {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.minimal-drawer-sub {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+
+.minimal-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.minimal-drawer-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+  color: var(--text-primary);
+}
+
+.minimal-command-rail {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+/* Responsivo: mantém a linha horizontal limpa e proporcional no celular */
+@media (max-width: 560px) {
+  .minimal-status-wrap {
+    margin-bottom: 26px;
+  }
+
+  .minimal-flow-bar {
+    gap: 8px;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+
+  .minimal-flow-chip {
+    padding: 2px;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .minimal-flow-circle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .minimal-flow-label {
+    font-size: 0.67rem;
+  }
+
+  .minimal-flow-divider {
+    height: 24px;
+    margin-top: 12px;
+  }
+
+  .minimal-drawer-card {
+    padding: 15px 16px;
+  }
+}

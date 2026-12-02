@@ -15,10 +15,13 @@ import {
   KeyRound,
   Link2,
   Lock,
+  Monitor,
+  Moon,
   Play,
   Plus,
   RefreshCw,
   Shield,
+  Sun,
   Trash2,
   Upload,
   Wallet,
@@ -75,6 +78,8 @@ export function SettingsPage() {
     introEnabled,
     setIntroEnabled,
     replayIntro,
+    themePref,
+    setThemePref,
   } = useApp();
   const navigate = useNavigate();
 
@@ -534,11 +539,58 @@ export function SettingsPage() {
           <div>
             <h1 className="module-title">Configurações</h1>
             <p className="module-subtitle">
-              Nuvem criptografada Zero-Knowledge, biometria, PIN, atalhos e backups
+              Nuvem criptografada Zero-Knowledge, aparência, biometria, PIN, atalhos e backups
             </p>
           </div>
         </div>
       </div>
+
+      {/* APARÊNCIA (TEMA: SISTEMA / CLARO / ESCURO) */}
+      <section className="card" style={{ padding: 20 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600 }}>Aparência</h2>
+            <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              Escolha entre automático do sistema, branco fosco ou obsidiana escuro
+            </p>
+          </div>
+
+          <div className="tab-group" role="radiogroup" aria-label="Tema da interface">
+            <button
+              type="button"
+              className={`tab-btn ${themePref === 'system' ? 'active' : ''}`}
+              onClick={() => setThemePref('system')}
+            >
+              <Monitor size={14} />
+              <span>Sistema</span>
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${themePref === 'light' ? 'active' : ''}`}
+              onClick={() => setThemePref('light')}
+            >
+              <Sun size={14} />
+              <span>Claro</span>
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${themePref === 'dark' ? 'active' : ''}`}
+              onClick={() => setThemePref('dark')}
+            >
+              <Moon size={14} />
+              <span>Escuro</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* 1. SINCRONIZAÇÃO EM NUVEM CRIPTOGRAFADA (ZERO-KNOWLEDGE — CUSTO R$ 0,00) */}
       <section className="card" style={{ padding: 20 }}>
