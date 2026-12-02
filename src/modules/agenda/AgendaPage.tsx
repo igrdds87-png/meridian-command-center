@@ -13,7 +13,6 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
-import { BackButton } from '../../components/BackButton';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Dialog } from '../../components/Dialog';
 import { EmptyState } from '../../components/EmptyState';
@@ -484,10 +483,6 @@ export function AgendaPage() {
 
   return (
     <div>
-      <div className="back-nav-row">
-        <BackButton label="Voltar" onClick={() => navigate('/')} />
-      </div>
-
       <div className="module-header">
         <div>
           <h1 className="module-title">Agenda</h1>

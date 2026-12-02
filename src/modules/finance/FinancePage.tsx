@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   ArrowDownRight,
   Calculator,
@@ -15,7 +14,6 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
-import { BackButton } from '../../components/BackButton';
 import { Dialog } from '../../components/Dialog';
 import { importLegacyFinanceJsonFile } from '../../database/backupService';
 import { saveFinanceData } from '../../database/repositories';
@@ -163,7 +161,6 @@ function EditableIncomeRow({
 
 export function FinancePage() {
   const { data, refreshData, showToast, quickCreateTarget, consumeQuickCreate, cloudMeta } = useApp();
-  const navigate = useNavigate();
 
   const todayMonth = useMemo(() => getCurrentMonthKey(), []);
   const [currentMonth, setCurrentMonth] = useState(todayMonth);
@@ -500,10 +497,6 @@ export function FinancePage() {
 
   return (
     <div style={{ paddingBottom: pixMode ? 120 : 0 }}>
-      <div className="back-nav-row">
-        <BackButton label="Voltar" onClick={() => navigate('/')} />
-      </div>
-
       {/* Cabeçalho nativo do módulo Finanças */}
       <div className="module-header">
         <div>

@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
@@ -79,7 +78,6 @@ type ActiveListView = null | { kind: 'smart'; id: 'hoje' | 'todos' } | { kind: '
 
 export function RemindersPage() {
   const { data, refreshData, showToast, quickCreateTarget, quickCreateDate, consumeQuickCreate } = useApp();
-  const navigate = useNavigate();
 
   const [activeView, setActiveView] = useState<ActiveListView>(null);
   const [showCompleted, setShowCompleted] = useState(false);
@@ -516,10 +514,6 @@ export function RemindersPage() {
   /* ==================== TELA PRINCIPAL: LISTAS PERSONALIZADAS ==================== */
   const renderListsHome = () => (
     <div>
-      <div className="back-nav-row">
-        <BackButton label="Voltar" onClick={() => navigate('/')} />
-      </div>
-
       <div className="module-header">
         <div>
           <h1 className="module-title">Lembretes</h1>

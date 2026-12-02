@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   ChevronRight,
@@ -83,7 +82,6 @@ function formatBytes(bytes: number): string {
 
 export function FacultyPage() {
   const { data, refreshData, showToast, quickCreateTarget, quickCreateDate, consumeQuickCreate } = useApp();
-  const navigate = useNavigate();
 
   // Exclusivamente 3 abas limpas e diretas
   const [tab, setTab] = useState<'overview' | 'subjects' | 'pdf'>('overview');
@@ -834,10 +832,6 @@ export function FacultyPage() {
 
   return (
     <div>
-      <div className="back-nav-row">
-        <BackButton label="Voltar" onClick={() => navigate('/')} />
-      </div>
-
       <div className="module-header">
         <div>
           <h1 className="module-title">Faculdade</h1>

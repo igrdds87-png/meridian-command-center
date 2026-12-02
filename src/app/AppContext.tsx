@@ -124,7 +124,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const pref = readStoredThemePref();
     return pref === 'system' ? resolveSystemTheme() : pref;
   });
-  const [isLocked, setIsLocked] = useState(false);
+  const [isLocked, setIsLocked] = useState(true);
   const [overdueBannerDismissed, setOverdueBannerDismissed] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [quickCreateReq, setQuickCreateReq] = useState<QuickCreateRequest | null>(null);
@@ -135,7 +135,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [cloudError, setCloudError] = useState('');
   const [introEnabled, setIntroEnabledState] = useState<boolean>(() => readStoredIntroEnabled());
-  const [introActive, setIntroActive] = useState<boolean>(() => readStoredIntroEnabled());
+  const [introActive, setIntroActive] = useState<boolean>(false);
   const [introRunId, setIntroRunId] = useState(1);
 
   const setIntroEnabled = useCallback((val: boolean) => {
@@ -255,13 +255,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
         );
         if (hasAuth) {
-          const timeoutMin =
-            typeof pinCfg.inactivityMinutes === 'number' ? pinCfg.inactivityMinutes : 10;
-          const lastActiveRaw = Number(localStorage.getItem(LAST_ACTIVE_FLAG) || '0');
-          const elapsedMin = lastActiveRaw > 0 ? (Date.now() - lastActiveRaw) / 60000 : Infinity;
-          if (timeoutMin === 0 || elapsedMin >= timeoutMin) {
-            setIsLocked(true);
-            setIntroActive(false);
+          // Bloqueio obrigatório na abertura (antes do vídeo e de qualquer dado)
+          setIsLocked(true);
+          setIntroActive(false);
+        } else {
+          setIsLocked(false);
+          if (readStoredIntroEnabled()) {
+            setIntroActive(true);
           }
         }
       } else if (!opts?.skipCloudPush) {

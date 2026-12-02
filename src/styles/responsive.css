@@ -2118,3 +2118,299 @@
     padding: 15px 16px;
   }
 }
+
+
+/* ==========================================================================
+   PÍLULA DE NAVEGAÇÃO UNIFICADA NO TOPO (DESKTOP + CELULAR 390px)
+   ========================================================================== */
+.top-nav-sticky-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 16px 14px;
+  background: linear-gradient(
+    to bottom,
+    var(--bg-canvas) 0%,
+    var(--bg-canvas) 76%,
+    transparent 100%
+  );
+}
+
+.top-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 720px;
+}
+
+.top-nav-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 999px;
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 6px 20px -14px rgba(15, 20, 28, 0.22);
+}
+
+.top-nav-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.top-nav-tab:hover {
+  color: var(--text-primary);
+  background-color: var(--surface-subtle);
+}
+
+.top-nav-tab.active {
+  color: var(--text-primary);
+  background-color: color-mix(in srgb, var(--accent-bronze) 14%, var(--surface-subtle));
+  font-weight: 600;
+}
+
+.top-nav-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.top-nav-dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--surface-card);
+}
+
+.top-nav-dot.danger {
+  background-color: var(--status-danger);
+}
+
+.top-nav-dot.bronze {
+  background-color: var(--accent-bronze);
+}
+
+.top-nav-action-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.top-nav-add-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: none;
+  background-color: var(--accent-bronze);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--accent-bronze) 75%, transparent);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease;
+}
+
+.top-nav-add-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.top-nav-add-btn.open {
+  transform: rotate(45deg);
+}
+
+.top-nav-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 196px;
+  padding: 6px;
+  border-radius: 16px;
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 16px 36px -14px rgba(15, 20, 28, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 80;
+  animation: meridianSlideDownIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.top-nav-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.top-nav-popover-item:hover {
+  background-color: var(--surface-subtle);
+}
+
+.top-shortcuts-drawer {
+  width: 100%;
+  max-width: 680px;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-6px);
+  margin-top: 0;
+  pointer-events: none;
+  transition: grid-template-rows 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.top-shortcuts-drawer.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  margin-top: 12px;
+  pointer-events: auto;
+}
+
+/* Home minimalista (Início) */
+.minimal-home-calm {
+  display: flex;
+  justify-content: center;
+  padding: 44px 16px;
+}
+
+.minimal-home-calm-text {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.minimal-home-focus {
+  width: 100%;
+  max-width: 640px;
+  margin: 12px auto 0;
+}
+
+.minimal-focus-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 16px 18px;
+}
+
+.minimal-focus-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.minimal-focus-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.minimal-focus-row:hover {
+  background-color: var(--surface-subtle);
+}
+
+.minimal-focus-title {
+  flex: 1;
+  font-size: 0.86rem;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-focus-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Mobile (390x844): pílula cabe 100% na largura sem cortes nem scrollbar */
+@media (max-width: 640px) {
+  .top-nav-sticky-wrap {
+    padding: 4px 10px 10px;
+  }
+
+  .top-nav-row {
+    gap: 6px;
+  }
+
+  .top-nav-pill {
+    flex: 1;
+    min-width: 0;
+    gap: 1px;
+    padding: 4px;
+    justify-content: space-between;
+  }
+
+  .top-nav-tab {
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    height: 44px;
+    padding: 4px 2px;
+    font-size: 0.6rem;
+  }
+
+  .top-nav-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .top-nav-add-btn {
+    width: 42px;
+    height: 42px;
+  }
+}
