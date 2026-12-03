@@ -57,13 +57,11 @@ export function TopNavPill() {
 
   const today = getTodayStr();
 
-  // Fecha menu "+" e gaveta de atalhos ao trocar de rota
   useEffect(() => {
     setMenuOpen(false);
     setShortcutsOpen(false);
   }, [location.pathname]);
 
-  // Fecha menu "+" ao clicar fora ou pressionar ESC
   useEffect(() => {
     if (!menuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -125,143 +123,145 @@ export function TopNavPill() {
   };
 
   return (
-    <div className="top-nav-sticky-wrap">
-      <div className="top-nav-row">
-        <nav className="top-nav-pill" aria-label="Navegação principal da Meridian">
+    <div className="arch-nav-sticky">
+      <div className="arch-nav-shell">
+        {/* Faixa arquitetônica ampla: 5 módulos separados por divisórias verticais 1px */}
+        <nav className="arch-nav-rail" aria-label="Navegação principal da Meridian">
           <NavLink
             to="/"
             end
-            className={({ isActive }) =>
-              `top-nav-tab ${isActive && !shortcutsOpen ? 'active' : ''}`
-            }
+            className={({ isActive }) => `arch-nav-item ${isActive ? 'active' : ''}`}
           >
-            <LayoutGrid size={15} strokeWidth={1.7} />
-            <span className="top-nav-label">Início</span>
+            <LayoutGrid size={15} strokeWidth={1.65} />
+            <span className="arch-nav-text">Início</span>
           </NavLink>
+
+          <span className="arch-nav-sep" aria-hidden="true" />
 
           <NavLink
             to="/financeiro"
-            className={({ isActive }) =>
-              `top-nav-tab ${isActive && !shortcutsOpen ? 'active' : ''}`
-            }
+            className={({ isActive }) => `arch-nav-item ${isActive ? 'active' : ''}`}
           >
-            <span className="top-nav-icon-wrap">
-              <Wallet size={15} strokeWidth={1.7} />
-              {hasPendingBills && <span className="top-nav-dot bronze" aria-hidden="true" />}
+            <span className="arch-nav-icon">
+              <Wallet size={15} strokeWidth={1.65} />
+              {hasPendingBills && <span className="arch-dot bronze" aria-hidden="true" />}
             </span>
-            <span className="top-nav-label">Finanças</span>
+            <span className="arch-nav-text">Finanças</span>
           </NavLink>
+
+          <span className="arch-nav-sep" aria-hidden="true" />
 
           <NavLink
             to="/faculdade"
-            className={({ isActive }) =>
-              `top-nav-tab ${isActive && !shortcutsOpen ? 'active' : ''}`
-            }
+            className={({ isActive }) => `arch-nav-item ${isActive ? 'active' : ''}`}
           >
-            <GraduationCap size={15} strokeWidth={1.7} />
-            <span className="top-nav-label">Faculdade</span>
+            <GraduationCap size={15} strokeWidth={1.65} />
+            <span className="arch-nav-text">Faculdade</span>
           </NavLink>
+
+          <span className="arch-nav-sep" aria-hidden="true" />
 
           <NavLink
             to="/lembretes"
-            className={({ isActive }) =>
-              `top-nav-tab ${isActive && !shortcutsOpen ? 'active' : ''}`
-            }
+            className={({ isActive }) => `arch-nav-item ${isActive ? 'active' : ''}`}
           >
-            <span className="top-nav-icon-wrap">
-              <CheckSquare size={15} strokeWidth={1.7} />
-              {hasOverdueReminders && <span className="top-nav-dot danger" aria-hidden="true" />}
+            <span className="arch-nav-icon">
+              <CheckSquare size={15} strokeWidth={1.65} />
+              {hasOverdueReminders && <span className="arch-dot vivid-red" aria-hidden="true" />}
             </span>
-            <span className="top-nav-label">Lembretes</span>
+            <span className="arch-nav-text">Lembretes</span>
           </NavLink>
+
+          <span className="arch-nav-sep" aria-hidden="true" />
 
           <NavLink
             to="/agenda"
-            className={({ isActive }) =>
-              `top-nav-tab ${isActive && !shortcutsOpen ? 'active' : ''}`
-            }
+            className={({ isActive }) => `arch-nav-item ${isActive ? 'active' : ''}`}
           >
-            <span className="top-nav-icon-wrap">
-              <Calendar size={15} strokeWidth={1.7} />
-              {hasTodayAgenda && <span className="top-nav-dot bronze" aria-hidden="true" />}
+            <span className="arch-nav-icon">
+              <Calendar size={15} strokeWidth={1.65} />
+              {hasTodayAgenda && <span className="arch-dot bronze" aria-hidden="true" />}
             </span>
-            <span className="top-nav-label">Agenda</span>
+            <span className="arch-nav-text">Agenda</span>
           </NavLink>
+        </nav>
 
+        {/* Controles laterais elegantes: Atalhos + Botão "+" integrado à direita */}
+        <div className="arch-nav-right">
           <button
             type="button"
             aria-expanded={shortcutsOpen}
-            className={`top-nav-tab ${shortcutsOpen ? 'active' : ''}`}
+            className={`arch-shortcuts-btn ${shortcutsOpen ? 'active' : ''}`}
             onClick={() => setShortcutsOpen((prev) => !prev)}
+            title="Acesso Rápido (Atalhos)"
           >
-            <Zap size={15} strokeWidth={1.7} />
-            <span className="top-nav-label">Atalhos</span>
-          </button>
-        </nav>
-
-        {/* Botão circular bronze "+" para criação rápida */}
-        <div className="top-nav-action-wrap" ref={actionWrapRef}>
-          <button
-            type="button"
-            className={`top-nav-add-btn ${menuOpen ? 'open' : ''}`}
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-expanded={menuOpen}
-            aria-label="Criação rápida"
-            title="Criação rápida"
-          >
-            <Plus size={18} strokeWidth={2.1} />
+            <Zap size={14} strokeWidth={1.75} />
+            <span className="arch-shortcuts-label">Atalhos</span>
           </button>
 
-          {menuOpen && (
-            <div className="top-nav-popover" role="menu" aria-label="Criar novo item">
-              <button
-                type="button"
-                className="top-nav-popover-item"
-                role="menuitem"
-                onClick={() => handleQuickCreate('reminder', '/lembretes')}
-              >
-                <CheckSquare size={14} />
-                <span>Novo Lembrete</span>
-              </button>
-              <button
-                type="button"
-                className="top-nav-popover-item"
-                role="menuitem"
-                onClick={() => handleQuickCreate('event', '/agenda')}
-              >
-                <Calendar size={14} />
-                <span>Novo Compromisso</span>
-              </button>
-              <button
-                type="button"
-                className="top-nav-popover-item"
-                role="menuitem"
-                onClick={() => handleQuickCreate('activity', '/faculdade')}
-              >
-                <GraduationCap size={14} />
-                <span>Nova Atividade</span>
-              </button>
-              <button
-                type="button"
-                className="top-nav-popover-item"
-                role="menuitem"
-                onClick={() => handleQuickCreate('finance', '/financeiro')}
-              >
-                <Wallet size={14} />
-                <span>Ir para Finanças</span>
-              </button>
-            </div>
-          )}
+          <div className="top-nav-action-wrap" ref={actionWrapRef}>
+            <button
+              type="button"
+              className={`arch-add-btn ${menuOpen ? 'open' : ''}`}
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-expanded={menuOpen}
+              aria-label="Criação rápida"
+              title="Criação rápida"
+            >
+              <Plus size={17} strokeWidth={2.1} />
+            </button>
+
+            {menuOpen && (
+              <div className="top-nav-popover" role="menu" aria-label="Criar novo item">
+                <button
+                  type="button"
+                  className="top-nav-popover-item"
+                  role="menuitem"
+                  onClick={() => handleQuickCreate('reminder', '/lembretes')}
+                >
+                  <CheckSquare size={14} />
+                  <span>Novo Lembrete</span>
+                </button>
+                <button
+                  type="button"
+                  className="top-nav-popover-item"
+                  role="menuitem"
+                  onClick={() => handleQuickCreate('event', '/agenda')}
+                >
+                  <Calendar size={14} />
+                  <span>Novo Compromisso</span>
+                </button>
+                <button
+                  type="button"
+                  className="top-nav-popover-item"
+                  role="menuitem"
+                  onClick={() => handleQuickCreate('activity', '/faculdade')}
+                >
+                  <GraduationCap size={14} />
+                  <span>Nova Atividade</span>
+                </button>
+                <button
+                  type="button"
+                  className="top-nav-popover-item"
+                  role="menuitem"
+                  onClick={() => handleQuickCreate('finance', '/financeiro')}
+                >
+                  <Wallet size={14} />
+                  <span>Ir para Finanças</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Gaveta de Comando Rápido (Atalhos) logo abaixo da pílula superior */}
-      <div className={`top-shortcuts-drawer ${shortcutsOpen ? 'open' : ''}`}>
+      {/* Gaveta de Acesso Rápido (Atalhos) abaixo da faixa arquitetônica */}
+      <div className={`arch-shortcuts-drawer ${shortcutsOpen ? 'open' : ''}`}>
         <div className="minimal-drawer-inner">
           <div className="minimal-drawer-card">
             <div className="minimal-drawer-head" style={{ marginBottom: 10 }}>
               <div className="minimal-drawer-eyebrow" style={{ margin: 0 }}>
-                Comando Rápido
+                Acesso Rápido
               </div>
               <button
                 type="button"

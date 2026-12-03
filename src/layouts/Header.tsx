@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Lock, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { MeridianLogo } from '../components/MeridianLogo';
 import { formatHeaderDatePtBr, formatLocalTime } from '../utils/dates';
 
 export function Header() {
-  const { data, lockNow, overdueSummary } = useApp();
+  const { overdueSummary } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const [now, setNow] = useState(() => new Date());
@@ -16,33 +16,17 @@ export function Header() {
     return () => window.clearInterval(id);
   }, []);
 
-  const pinCfg = data.userPreferences.pinConfig;
-  const lockActive = Boolean(
-    pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
-  );
   const dateLabel = formatHeaderDatePtBr(now);
   const timeLabel = formatLocalTime(now);
   const isSettings = location.pathname === '/configuracoes';
-  const hasImmediatePending = overdueSummary.total > 0;
+  const hasOverdue = overdueSummary.total > 0;
 
   return (
     <header className="meridian-header">
       <div className="meridian-header-inner">
         <div className="meridian-header-top">
-          {/* Esquerda: bloqueio rápido (se PIN/Biometria estiver ativo) */}
-          <div className="meridian-header-left">
-            {lockActive && (
-              <button
-                type="button"
-                className="icon-btn header-bare-btn header-subtle-btn"
-                onClick={lockNow}
-                title="Bloquear Tela"
-                aria-label="Bloquear Tela"
-              >
-                <Lock size={16} strokeWidth={1.75} />
-              </button>
-            )}
-          </div>
+          {/* Esquerda vazia para simetria editorial */}
+          <div className="meridian-header-left" />
 
           {/* Centro: Brasão Oficial + MERIDIAN */}
           <button
@@ -54,7 +38,7 @@ export function Header() {
             <MeridianLogo size={38} />
           </button>
 
-          {/* Direita: engrenagem nítida e confortável (nuvem e tema dentro das Configurações) */}
+          {/* Direita: apenas engrenagem nítida de Configurações */}
           <div className="meridian-header-right">
             <button
               type="button"
@@ -69,7 +53,7 @@ export function Header() {
           </div>
         </div>
 
-        {/* Faixa Editorial: Saudação + Data/Hora + Indicador Minimalista de Pendências */}
+        {/* Faixa Editorial: Saudação + Data/Hora + Indicador de Pendências Atrasadas */}
         <div className="cockpit-meta-strip">
           <div className="cockpit-greeting">Bem-vindo, Senhor Igor</div>
           <div className="cockpit-clock-line">
@@ -81,27 +65,18 @@ export function Header() {
             </span>
           </div>
 
-          <button
-            type="button"
-            className={`header-pending-inline ${hasImmediatePending ? 'has-pending' : 'clear'}`}
-            onClick={() =>
-              navigate(
-                overdueSummary.overdueReminders > 0
-                  ? '/lembretes'
-                  : overdueSummary.overdueAcademic > 0
-                    ? '/faculdade'
-                    : '/agenda'
-              )
-            }
-          >
-            <span
-              className={`minimal-status-dot ${hasImmediatePending ? 'danger pulse-red' : 'ok'}`}
-              aria-hidden="true"
-            />
-            <span>
-              {hasImmediatePending ? 'Você tem pendências imediatas' : 'Sem pendências imediatas'}
-            </span>
-          </button>
+          {hasOverdue && (
+            <button
+              type="button"
+              className="header-pending-inline has-pending"
+              onClick={() =>
+                navigate(overdueSummary.overdueReminders > 0 ? '/lembretes' : '/faculdade')
+              }
+            >
+              <span className="vivid-red-dot" aria-hidden="true" />
+              <span>Você tem pendências atrasadas</span>
+            </button>
+          )}
         </div>
       </div>
     </header>
