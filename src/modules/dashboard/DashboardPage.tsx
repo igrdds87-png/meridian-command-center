@@ -1,9 +1,7 @@
+/**
+ * Estado de repouso limpo da Meridian:
+ * sem caixas vazias ou textos explicativos — apenas o cabeçalho e os 4 módulos acima.
+ */
 export function DashboardPage() {
-  return (
-    <div className="minimal-home-calm" aria-label="Tela inicial Meridian">
-      <p className="minimal-home-calm-text">
-        Central de comando pronta. Selecione um módulo na barra acima.
-      </p>
-    </div>
-  );
+  return null;
 }

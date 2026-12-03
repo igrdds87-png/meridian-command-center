@@ -2706,3 +2706,425 @@
     height: 32px;
   }
 }
+
+
+/* ==========================================================================
+   NAVEGAÇÃO EDITORIAL LIMPA + POPOVERS 100% OPACOS + MERIDIAN REVEAL
+   ========================================================================== */
+.editorial-nav-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 24px 18px;
+  background: linear-gradient(
+    to bottom,
+    var(--bg-canvas) 0%,
+    var(--bg-canvas) 84%,
+    transparent 100%
+  );
+}
+
+.editorial-nav-shell {
+  width: 100%;
+  max-width: 1080px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 2px;
+}
+
+.editorial-nav-rail {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-width: 0;
+}
+
+.editorial-nav-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+
+.editorial-nav-item::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 2px;
+  border-radius: 2px;
+  background-color: #b3925d;
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme='dark'] .editorial-nav-item::after {
+  background-color: #c5a46d;
+}
+
+.editorial-nav-item:hover {
+  color: var(--text-primary);
+}
+
+.editorial-nav-item.active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.editorial-nav-item.active::after {
+  transform: scaleX(1);
+}
+
+.editorial-nav-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* Popovers e painéis flutuantes 100% OPACOS e SÓLIDOS (z-index: 9999) */
+.meridian-solid-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 210px;
+  padding: 8px;
+  border-radius: 14px;
+  background-color: #ffffff;
+  border: 1px solid rgba(179, 146, 93, 0.25);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 9999;
+  animation: meridianReveal 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+[data-theme='dark'] .meridian-solid-popover {
+  background-color: #181a1f;
+  border-color: rgba(179, 146, 93, 0.28);
+}
+
+.editorial-shortcuts-overlay {
+  width: 100%;
+  max-width: 1080px;
+  position: relative;
+  z-index: 9999;
+  margin-top: 12px;
+  animation: meridianReveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.meridian-solid-drawer {
+  background-color: #ffffff;
+  border: 1px solid rgba(179, 146, 93, 0.25);
+  border-radius: 16px;
+  padding: 16px 20px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+  position: relative;
+  z-index: 9999;
+}
+
+[data-theme='dark'] .meridian-solid-drawer {
+  background-color: #181a1f;
+  border-color: rgba(179, 146, 93, 0.28);
+}
+
+/* Transição real e perceptível ao abrir cada módulo (key={location.pathname}) */
+.page-slide-enter {
+  animation: meridianReveal 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center top;
+  will-change: transform, opacity;
+}
+
+@keyframes meridianReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Mobile: alinhamento ergonômico sem cortes */
+@media (max-width: 720px) {
+  .editorial-nav-sticky {
+    padding: 4px 12px 12px;
+  }
+
+  .editorial-nav-shell {
+    gap: 8px;
+  }
+
+  .editorial-nav-rail {
+    flex: 1;
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  .editorial-nav-item {
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    height: 46px;
+    padding: 4px 2px;
+    font-size: 0.63rem;
+  }
+
+  .editorial-nav-right {
+    gap: 6px;
+    margin-left: 4px;
+  }
+}
+
+
+/* ==========================================================================
+   REPOUSO LIMPO, UTILITÁRIOS NO TOPO, 4 MÓDULOS CENTRAIS E CORTINA 420ms
+   ========================================================================== */
+.header-util-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.77rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease;
+}
+
+.header-util-btn:hover,
+.header-util-btn.active {
+  color: var(--text-primary);
+  border-color: rgba(179, 146, 93, 0.55);
+  background-color: color-mix(in srgb, var(--accent-bronze) 10%, transparent);
+}
+
+.header-plus-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background-color: #b3925d;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
+}
+
+[data-theme='dark'] .header-plus-btn {
+  background-color: #c5a46d;
+  color: #111317;
+}
+
+.header-plus-btn:hover {
+  filter: brightness(1.07);
+}
+
+.header-plus-btn.open {
+  transform: rotate(45deg);
+}
+
+.meridian-solid-popover.left-aligned {
+  right: auto;
+  left: 0;
+  min-width: 230px;
+}
+
+[data-theme='dark'] .meridian-solid-popover {
+  background-color: #16181d;
+  border-color: rgba(197, 164, 109, 0.28);
+}
+
+.popover-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--accent-bronze);
+}
+
+.popover-edit-link {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.popover-edit-link:hover {
+  color: var(--text-primary);
+}
+
+/* Seletor central minimalista: apenas os 4 módulos, sem caixas nem divisórias */
+.silent-module-bar {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 12px 16px 18px;
+}
+
+.silent-module-list {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+}
+
+.silent-module-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+
+.silent-module-btn::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background-color: #b3925d;
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme='dark'] .silent-module-btn::after {
+  background-color: #c5a46d;
+}
+
+.silent-module-btn:hover {
+  color: var(--text-primary);
+}
+
+.silent-module-btn.active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.silent-module-btn.active::after {
+  transform: scaleX(1);
+}
+
+/* Abertura física em cortina / desdobramento (420ms) */
+.curtain-unfold-enter {
+  animation: meridianCurtainUnfold 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: top center;
+  will-change: transform, opacity, clip-path;
+}
+
+@keyframes meridianCurtainUnfold {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px);
+    clip-path: inset(0 0 100% 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    clip-path: inset(0 0 0% 0);
+  }
+}
+
+/* Transição cruzada fluida ao alternar entre módulos já abertos */
+.curtain-switch-enter {
+  animation: meridianCurtainSwitch 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: top center;
+  will-change: transform, opacity;
+}
+
+@keyframes meridianCurtainSwitch {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Mobile (390x844): 4 módulos + controles superiores sem cortes */
+@media (max-width: 600px) {
+  .header-util-btn {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .header-util-label {
+    display: none;
+  }
+
+  .silent-module-bar {
+    padding: 8px 12px 14px;
+  }
+
+  .silent-module-list {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .silent-module-btn {
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 46px;
+    font-size: 0.72rem;
+  }
+}
