@@ -805,6 +805,9 @@ export async function syncWithCloudNow(): Promise<{ updatedLocally: boolean; syn
   const remoteChanged = Boolean(
     meta.lastRemoteUpdatedAt && remote.remoteUpdatedAt !== meta.lastRemoteUpdatedAt
   );
+  const missingPdfLocally = Boolean(
+    remote.payload.data.officialCalendarPdf && !localPayload.data.officialCalendarPdf
+  );
   const localTime = Date.parse(getLocalUpdatedAt() || '') || 0;
   const remoteTime = Date.parse(remote.remoteUpdatedAt || '') || 0;
 
@@ -815,7 +818,7 @@ export async function syncWithCloudNow(): Promise<{ updatedLocally: boolean; syn
     await applyImportedBackup(remote.payload, 'replace', { downloadSafetyBackup: false });
     updatedLocally = true;
     touchLocalUpdatedAt(remote.remoteUpdatedAt);
-  } else if (remoteHas && (remoteChanged || remoteTime > localTime)) {
+  } else if (remoteHas && (remoteChanged || remoteTime > localTime || missingPdfLocally)) {
     const merged = localHas ? mergeMeridianPayloads(localPayload, remote.payload) : remote.payload;
     await applyImportedBackup(merged, 'replace', { downloadSafetyBackup: false });
     updatedLocally = true;

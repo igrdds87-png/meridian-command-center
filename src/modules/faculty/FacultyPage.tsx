@@ -15,6 +15,7 @@ import { BackButton } from '../../components/BackButton';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Dialog } from '../../components/Dialog';
 import { EmptyState } from '../../components/EmptyState';
+import { PdfCanvasViewer } from '../../components/PdfCanvasViewer';
 import { AVA_CEAP_URL } from '../../database/db';
 import {
   deleteAcademicActivity,
@@ -1095,11 +1096,12 @@ export function FacultyPage() {
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <a
                     href={pdfBlobUrl}
+                    download={data.officialCalendarPdf.filename}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-secondary"
                   >
-                    <span>Abrir em nova aba</span>
+                    <span>Baixar / Abrir PDF</span>
                     <ExternalLink size={14} />
                   </a>
                   <button
@@ -1121,10 +1123,9 @@ export function FacultyPage() {
                 </div>
               </div>
 
-              <iframe
-                src={pdfBlobUrl}
-                title="Calendário Acadêmico Oficial em PDF"
-                className="pdf-viewer-frame"
+              <PdfCanvasViewer
+                data={data.officialCalendarPdf.data}
+                filename={data.officialCalendarPdf.filename}
               />
             </div>
           ) : (

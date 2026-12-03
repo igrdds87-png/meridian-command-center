@@ -21,6 +21,7 @@ import {
 
 const PRIVACY_UI_FLAG = 'meridian_cc_privacy_mode_v1';
 const LAST_ACTIVE_FLAG = 'meridian_cc_last_active_v1';
+const LAST_UNLOCKED_FLAG = 'meridian_cc_last_unlocked_at_v1';
 const THEME_PREF_FLAG = 'meridian_cc_theme_pref_v1';
 const INTRO_ENABLED_FLAG = 'meridian_cc_intro_enabled_v1';
 
@@ -255,9 +256,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
         );
         if (hasAuth) {
-          // Bloqueio obrigatório na abertura (antes do vídeo e de qualquer dado)
-          setIsLocked(true);
-          setIntroActive(false);
+          const timeoutMin =
+            typeof pinCfg.inactivityMinutes === 'number' ? pinCfg.inactivityMinutes : 10;
+          const lastUnlockedAt = Number(localStorage.getItem(LAST_UNLOCKED_FLAG) || '0');
+          const lastActivityAt = Number(localStorage.getItem(LAST_ACTIVE_FLAG) || '0');
+          const refTime = Math.max(lastUnlockedAt, lastActivityAt);
+          const elapsedMin = refTime > 0 ? (Date.now() - refTime) / 60000 : Infinity;
+
+          if (lastUnlockedAt > 0 && timeoutMin > 0 && elapsedMin < timeoutMin) {
+            // Sessão ainda válida (< 10 min de inatividade): libera acesso direto sem repetir PIN nem vídeo
+            lastActivityRef.current = Date.now();
+            try {
+              localStorage.setItem(LAST_ACTIVE_FLAG, String(Date.now()));
+            } catch {
+              // ignora
+            }
+            setIsLocked(false);
+            setIntroActive(false);
+          } else {
+            // Primeira abertura da sessão ou inatividade >= 10 min: exige PIN/Biometria antes do vídeo
+            try {
+              localStorage.removeItem(LAST_UNLOCKED_FLAG);
+            } catch {
+              // ignora
+            }
+            setIsLocked(true);
+            setIntroActive(false);
+          }
         } else {
           setIsLocked(false);
           if (readStoredIntroEnabled()) {
@@ -358,14 +383,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
     );
     if (hasAuth) {
+      try {
+        localStorage.removeItem(LAST_UNLOCKED_FLAG);
+      } catch {
+        // ignora
+      }
       setIsLocked(true);
     }
   }, [data.userPreferences.pinConfig]);
 
   const unlockSession = useCallback(() => {
-    lastActivityRef.current = Date.now();
+    const nowTs = Date.now();
+    lastActivityRef.current = nowTs;
     try {
-      localStorage.setItem(LAST_ACTIVE_FLAG, String(Date.now()));
+      localStorage.setItem(LAST_UNLOCKED_FLAG, String(nowTs));
+      localStorage.setItem(LAST_ACTIVE_FLAG, String(nowTs));
     } catch {
       // ignora
     }
