@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { askMeridianAssistant } from '../services/meridianAiService';
-import { speakMeridianNeural, stopMeridianVoice } from '../services/meridianVoice';
+import {
+  speakMeridianNeural,
+  stopMeridianVoice,
+  unlockMeridianAudio,
+} from '../services/meridianVoice';
 
 interface SpeechRecognitionEventLike {
   results: {
@@ -48,6 +52,7 @@ export function MeridianAssistantBar() {
   const [mutedSpeech, setMutedSpeech] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [errorText, setErrorText] = useState('');
+  const [voiceNotice, setVoiceNotice] = useState('');
   const [undoInfo, setUndoInfo] = useState<{ summary: string; fn: () => Promise<void> } | null>(
     null
   );
@@ -59,7 +64,12 @@ export function MeridianAssistantBar() {
   const speakPtBr = useCallback(
     (text: string) => {
       if (mutedSpeech) return;
-      void speakMeridianNeural(text, data.userPreferences.geminiApiKey || '');
+      setVoiceNotice('');
+      void speakMeridianNeural(text, data.userPreferences.geminiApiKey || '').then((res) => {
+        if (res.fallbackReason) {
+          setVoiceNotice(res.fallbackReason);
+        }
+      });
     },
     [data.userPreferences.geminiApiKey, mutedSpeech]
   );
@@ -79,8 +89,10 @@ export function MeridianAssistantBar() {
       if (!clean || thinking) return;
 
       stopListening();
+      unlockMeridianAudio();
       setThinking(true);
       setErrorText('');
+      setVoiceNotice('');
       setReplyText('');
       setUndoInfo(null);
       if (undoTimerRef.current != null) {
@@ -114,6 +126,7 @@ export function MeridianAssistantBar() {
   );
 
   const startListening = useCallback(() => {
+    unlockMeridianAudio();
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
@@ -325,6 +338,11 @@ export function MeridianAssistantBar() {
         {replyText && (
           <div className="meridian-ai-reply">
             <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{replyText}</p>
+            {voiceNotice && (
+              <div style={{ marginTop: 6, fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                {voiceNotice}
+              </div>
+            )}
             {undoInfo && (
               <div className="meridian-ai-undo-row">
                 <span>Ação gravada na Meridian e sincronizada.</span>

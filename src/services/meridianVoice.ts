@@ -1,24 +1,30 @@
 /**
- * Motor de Voz Neural Humana da Meridian (Gemini Native Audio — custo R$ 0,00)
- * com fallback automático em frases via Web Speech API (offline).
+ * Motor de Voz Neural Humana da Meridian (Gemini 2.5 Flash Preview TTS — custo R$ 0,00)
+ * Converte audio/L16 (PCM 24 kHz) em audio/wav reproduzível no PC e no Android Chrome,
+ * com desbloqueio de áudio no gesto do usuário e fallback transparente por frases offline.
  */
 import { sanitizeGeminiApiKey } from './meridianAiService';
 import { sanitizeTextForSpeech, selectFemalePtBrVoice } from './meridianVoiceService';
 
-export type MeridianVoiceMode = 'Aoede' | 'Leda' | 'offline';
+export type MeridianVoiceMode = 'Aoede' | 'Kore' | 'Leda' | 'offline';
+
+export interface MeridianSpeakResult {
+  usedNeural: boolean;
+  fallbackReason?: string;
+}
 
 const VOICE_MODE_KEY = 'meridian_cc_neural_voice_mode_v1';
 const GEMINI_TTS_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent';
 
-let activeAudioEl: HTMLAudioElement | null = null;
+let sharedAudioEl: HTMLAudioElement | null = null;
 let activeAudioUrl: string | null = null;
 let speechCancelToken = 0;
 
 export function getSavedNeuralVoiceMode(): MeridianVoiceMode {
   try {
     const val = localStorage.getItem(VOICE_MODE_KEY);
-    if (val === 'Aoede' || val === 'Leda' || val === 'offline') return val;
+    if (val === 'Aoede' || val === 'Kore' || val === 'Leda' || val === 'offline') return val;
   } catch {
     // ignora
   }
@@ -33,16 +39,43 @@ export function saveNeuralVoiceMode(mode: MeridianVoiceMode): void {
   }
 }
 
+/**
+ * Desbloqueia o elemento de áudio dentro do clique/toque do usuário (essencial no Android Chrome)
+ * antes de qualquer requisição assíncrona à API TTS.
+ */
+export function unlockMeridianAudio(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!sharedAudioEl) {
+      sharedAudioEl = new Audio();
+      sharedAudioEl.preload = 'auto';
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, 250);
+    }
+  } catch {
+    // ignora
+  }
+}
+
 export function stopMeridianVoice(): void {
   speechCancelToken += 1;
-  if (activeAudioEl) {
+  if (sharedAudioEl) {
     try {
-      activeAudioEl.pause();
-      activeAudioEl.currentTime = 0;
+      sharedAudioEl.pause();
+      sharedAudioEl.currentTime = 0;
     } catch {
       // ignora
     }
-    activeAudioEl = null;
   }
   if (activeAudioUrl) {
     try {
@@ -71,9 +104,11 @@ function base64ToUint8Array(b64: string): Uint8Array {
 }
 
 /**
- * Converte PCM linear 16-bit (audio/L16) retornado pelo Gemini em um Blob WAV reproduzível no HTMLAudioElement.
+ * Decodifica Base64 PCM (16-bit signed LE, mono, 24000 Hz) e adiciona cabeçalho RIFF/WAV de 44 bytes.
  */
-function pcm16ToWavBlob(pcmBytes: Uint8Array, sampleRate = 24000, numChannels = 1): Blob {
+export function pcmToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
+  const pcmBytes = base64ToUint8Array(base64Pcm);
+  const numChannels = 1;
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
   const byteRate = sampleRate * numChannels * 2;
@@ -88,13 +123,13 @@ function pcm16ToWavBlob(pcmBytes: Uint8Array, sampleRate = 24000, numChannels = 
   view.setUint32(4, 36 + dataSize, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, byteRate, true);
   view.setUint16(32, blockAlign, true);
-  view.setUint16(34, 16, true); // bits per sample
+  view.setUint16(34, 16, true);
   writeStr(36, 'data');
   view.setUint32(40, dataSize, true);
 
@@ -132,25 +167,33 @@ function speakOfflineBySentences(cleanText: string, token: number): void {
 }
 
 /**
- * Sintetiza e reproduz a fala da Inteligência Meridian com voz neural humana (Aoede ou Leda)
- * via Gemini Native Audio, com fallback automático por frases offline.
+ * Sintetiza e reproduz a fala da Inteligência Meridian com voz neural humana (Aoede, Kore ou Leda)
+ * via gemini-2.5-flash-preview-tts, com fallback transparente por frases offline.
  */
 export async function speakMeridianNeural(
   rawText: string,
   apiKey?: string,
   overrideMode?: MeridianVoiceMode
-): Promise<void> {
+): Promise<MeridianSpeakResult> {
   const clean = sanitizeTextForSpeech(rawText);
-  if (!clean) return;
+  if (!clean) return { usedNeural: false };
 
   stopMeridianVoice();
   const token = speechCancelToken;
   const mode = overrideMode ?? getSavedNeuralVoiceMode();
   const cleanKey = sanitizeGeminiApiKey(apiKey || '');
 
-  if (mode === 'offline' || !cleanKey) {
+  if (mode === 'offline') {
     speakOfflineBySentences(clean, token);
-    return;
+    return { usedNeural: false };
+  }
+
+  if (!cleanKey) {
+    speakOfflineBySentences(clean, token);
+    return {
+      usedNeural: false,
+      fallbackReason: 'Chave da API Gemini não configurada (usando voz local offline).',
+    };
   }
 
   try {
@@ -163,7 +206,7 @@ export async function speakMeridianNeural(
             role: 'user',
             parts: [
               {
-                text: `Leia o texto a seguir em português do Brasil com locução feminina natural, calma, calorosa e bem articulada, sem adicionar palavras extras:\n\n${clean}`,
+                text: `Leia o texto a seguir em português do Brasil com entonação feminina natural, humana, calma e fluidez conversacional: ${clean}`,
               },
             ],
           },
@@ -181,10 +224,27 @@ export async function speakMeridianNeural(
       }),
     });
 
-    if (!res.ok || token !== speechCancelToken) {
+    if (!res.ok) {
+      const rawBody = await res.text().catch(() => '');
+      let detail = `HTTP ${res.status}`;
+      try {
+        const parsed = JSON.parse(rawBody) as {
+          error?: { status?: string; message?: string };
+        };
+        if (parsed?.error?.status || parsed?.error?.message) {
+          detail = `HTTP ${res.status} (${[parsed.error.status, parsed.error.message].filter(Boolean).join(' — ').slice(0, 140)})`;
+        }
+      } catch {
+        // mantém HTTP status
+      }
       if (token === speechCancelToken) speakOfflineBySentences(clean, token);
-      return;
+      return {
+        usedNeural: false,
+        fallbackReason: `Voz neural indisponível: ${detail}. Usando voz local offline.`,
+      };
     }
+
+    if (token !== speechCancelToken) return { usedNeural: false };
 
     const json = (await res.json()) as {
       candidates?: Array<{
@@ -197,38 +257,51 @@ export async function speakMeridianNeural(
     };
 
     const inline = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-    if (!inline?.data || token !== speechCancelToken) {
+    if (!inline?.data) {
       if (token === speechCancelToken) speakOfflineBySentences(clean, token);
-      return;
+      return {
+        usedNeural: false,
+        fallbackReason: 'API TTS não retornou áudio (usando voz local offline).',
+      };
     }
 
-    const bytes = base64ToUint8Array(inline.data);
     const mime = (inline.mimeType || '').toLowerCase();
     let audioBlob: Blob;
 
     if (mime.includes('pcm') || mime.includes('l16') || !mime) {
       const rateMatch = mime.match(/rate=(\d+)/);
       const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-      audioBlob = pcm16ToWavBlob(bytes, sampleRate, 1);
+      audioBlob = pcmToWavBlob(inline.data, sampleRate);
     } else {
+      const bytes = base64ToUint8Array(inline.data);
       audioBlob = new Blob([bytes.buffer as ArrayBuffer], { type: mime });
     }
 
     const url = URL.createObjectURL(audioBlob);
     activeAudioUrl = url;
-    const audio = new Audio(url);
-    activeAudioEl = audio;
-    audio.onended = () => {
+    const audio = sharedAudioEl || new Audio();
+    sharedAudioEl = audio;
+    audio.src = url;
+
+    const cleanupUrl = () => {
       if (activeAudioUrl === url) {
         URL.revokeObjectURL(url);
         activeAudioUrl = null;
-        activeAudioEl = null;
       }
     };
+    audio.onended = cleanupUrl;
+    audio.onerror = cleanupUrl;
+
     await audio.play();
-  } catch {
+    return { usedNeural: true };
+  } catch (err) {
+    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     if (token === speechCancelToken) {
       speakOfflineBySentences(clean, token);
     }
+    return {
+      usedNeural: false,
+      fallbackReason: `Falha na voz neural (${msg}). Usando voz local offline.`,
+    };
   }
 }

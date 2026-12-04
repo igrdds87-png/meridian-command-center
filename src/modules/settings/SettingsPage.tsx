@@ -3,6 +3,7 @@ import {
   getSavedNeuralVoiceMode,
   saveNeuralVoiceMode,
   speakMeridianNeural,
+  unlockMeridianAudio,
   type MeridianVoiceMode,
 } from '../../services/meridianVoice';
 import React, { useEffect, useRef, useState } from 'react';
@@ -108,6 +109,7 @@ export function SettingsPage() {
     getSavedNeuralVoiceMode()
   );
   const [previewingVoice, setPreviewingVoice] = useState(false);
+  const [voicePreviewNotice, setVoicePreviewNotice] = useState('');
 
   const handleSaveGeminiKey = async () => {
     const clean = sanitizeGeminiApiKey(geminiApiKey);
@@ -778,8 +780,9 @@ export function SettingsPage() {
               }}
               style={{ maxWidth: 250, minHeight: 36 }}
             >
-              <option value="Aoede">Aoede — Calorosa e natural (Neural)</option>
-              <option value="Leda">Leda — Clara e executiva (Neural)</option>
+              <option value="Aoede">Aoede — Suave e natural (Neural)</option>
+              <option value="Kore">Kore — Firme e articulada (Neural)</option>
+              <option value="Leda">Leda — Leve e expressiva (Neural)</option>
               <option value="offline">Voz Local do Aparelho (Offline)</option>
             </select>
 
@@ -789,12 +792,20 @@ export function SettingsPage() {
               style={{ minHeight: 36 }}
               disabled={previewingVoice}
               onClick={() => {
+                unlockMeridianAudio();
                 setPreviewingVoice(true);
+                setVoicePreviewNotice('');
                 void speakMeridianNeural(
                   'Olá, Senhor Igor. Inteligência Meridian pronta para ajudar com sua agenda, finanças e faculdade.',
                   geminiApiKey || data.userPreferences.geminiApiKey || '',
                   neuralVoiceMode
-                ).finally(() => setPreviewingVoice(false));
+                )
+                  .then((res) => {
+                    if (res.fallbackReason) {
+                      setVoicePreviewNotice(res.fallbackReason);
+                    }
+                  })
+                  .finally(() => setPreviewingVoice(false));
               }}
             >
               <Play size={13} />
@@ -802,6 +813,12 @@ export function SettingsPage() {
             </button>
           </div>
         </div>
+
+        {voicePreviewNotice && (
+          <div style={{ marginTop: 8, fontSize: '0.76rem', color: '#ef4444' }}>
+            {voicePreviewNotice}
+          </div>
+        )}
       </section>
 
       {/* 1. SINCRONIZAÇÃO EM NUVEM CRIPTOGRAFADA (ZERO-KNOWLEDGE — CUSTO R$ 0,00) */}
