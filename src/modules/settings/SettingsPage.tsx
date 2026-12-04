@@ -646,7 +646,7 @@ export function SettingsPage() {
               Inteligência Meridian (API Gemini)
             </h2>
             <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Motor gratuito <code>gemini-2.5-flash</code> em escopo estritamente fechado nos seus
+              Motor gratuito <code>gemini-3.5-flash-lite</code> em escopo estritamente fechado nos seus
               dados internos e PDF acadêmico. A chave fica criptografada em AES-256-GCM na nuvem.
             </p>
           </div>

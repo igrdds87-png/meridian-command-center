@@ -22,7 +22,7 @@ export function sanitizeGeminiApiKey(raw: string): string {
 }
 
 const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
 const SYSTEM_INSTRUCTION = `Você é a inteligência nativa da Meridian, assistente pessoal do Senhor Igor.
 Você deve responder exclusivamente com base no contexto interno enviado nesta requisição (dados do IndexedDB e anexos internos da Meridian, incluindo o PDF do calendário acadêmico).
@@ -394,7 +394,7 @@ export async function testGeminiApiKey(
     });
 
     if (res.ok) {
-      return { ok: true, message: 'Conexão ativa com Gemini 2.5 Flash' };
+      return { ok: true, message: 'Conexão ativa com Gemini 3.5 Flash Lite' };
     }
 
     const rawBody = await res.text().catch(() => '');
