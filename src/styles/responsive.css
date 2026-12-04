@@ -3386,3 +3386,119 @@
   font-size: 0.76rem;
   color: var(--text-secondary);
 }
+
+
+/* ==========================================================================
+   CORREÇÃO COMPLETA DO LAYOUT MOBILE (360px a 430px / max-width: 640px)
+   ========================================================================== */
+.app-shell,
+.app-main {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .meridian-header-inner {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  .meridian-header-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    row-gap: 10px;
+    column-gap: 8px;
+  }
+
+  /* Em telas estreitas, logo centralizada no topo com respiro total e botões confortáveis (40x40) */
+  .meridian-header-center {
+    order: -1;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    padding-bottom: 2px;
+  }
+
+  .meridian-header-left,
+  .meridian-header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px !important;
+  }
+
+  .header-util-btn,
+  .header-voice-btn,
+  .header-plus-btn,
+  .header-subtle-gear {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+
+  .meridian-solid-popover {
+    max-width: calc(100vw - 24px);
+  }
+
+  /* 4 módulos cabendo 100% na largura sem cortes nem scroll horizontal */
+  .silent-module-bar {
+    padding: 8px 8px 14px;
+  }
+
+  .silent-module-list {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .silent-module-btn {
+    width: 100%;
+    min-width: 0;
+    padding: 4px 2px;
+    font-size: 0.7rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Painel da Inteligência Meridian ancorado na parte inferior no celular */
+  .meridian-ai-overlay {
+    position: fixed;
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    width: auto;
+    max-width: none;
+    max-height: 75dvh;
+  }
+
+  .meridian-ai-bar {
+    max-height: 75dvh;
+    overflow: hidden;
+  }
+
+  .meridian-ai-reply {
+    max-height: 44dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Evita qualquer overflow horizontal nos módulos internos e Configurações */
+  .app-main {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  .card {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .pdf-canvas-scroll {
+    padding: 10px 4px;
+  }
+}

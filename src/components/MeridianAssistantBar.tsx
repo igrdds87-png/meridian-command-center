@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { askMeridianAssistant } from '../services/meridianAiService';
+import { speakMeridianPtBr } from '../services/meridianVoiceService';
 
 interface SpeechRecognitionEventLike {
   results: {
@@ -57,16 +58,8 @@ export function MeridianAssistantBar() {
 
   const speakPtBr = useCallback(
     (text: string) => {
-      if (mutedSpeech || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'pt-BR';
-        utter.rate = 1.05;
-        window.speechSynthesis.speak(utter);
-      } catch {
-        // ignora
-      }
+      if (mutedSpeech) return;
+      speakMeridianPtBr(text);
     },
     [mutedSpeech]
   );

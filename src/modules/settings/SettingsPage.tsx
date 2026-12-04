@@ -1,4 +1,10 @@
 import { sanitizeGeminiApiKey, testGeminiApiKey } from '../../services/meridianAiService';
+import {
+  getFemalePtBrVoices,
+  getSavedVoiceName,
+  saveVoiceName,
+  speakMeridianPtBr,
+} from '../../services/meridianVoiceService';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -98,6 +104,20 @@ export function SettingsPage() {
   const [geminiTestResult, setGeminiTestResult] = useState<{ ok: boolean; message: string } | null>(
     null
   );
+  const [femaleVoices, setFemaleVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoice, setSelectedVoice] = useState<string>(() => getSavedVoiceName());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const loadVoices = () => {
+      setFemaleVoices(getFemalePtBrVoices());
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
+    };
+  }, []);
 
   const handleSaveGeminiKey = async () => {
     const clean = sanitizeGeminiApiKey(geminiApiKey);
@@ -735,6 +755,63 @@ export function SettingsPage() {
             {geminiTestResult.message}
           </div>
         )}
+
+        <div
+          style={{
+            marginTop: 16,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ minWidth: 160 }}>
+            <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Voz da Assistente</div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+              Voz feminina natural em português (pt-BR)
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', flex: '1 1 240px', justifyContent: 'flex-end' }}>
+            <select
+              className="input"
+              aria-label="Voz da Assistente"
+              value={selectedVoice}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedVoice(val);
+                saveVoiceName(val);
+                showToast('Voz da assistente atualizada.', 'success');
+              }}
+              style={{ maxWidth: 240, minHeight: 36 }}
+            >
+              <option value="">Automática (melhor voz feminina)</option>
+              {femaleVoices.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ minHeight: 36 }}
+              onClick={() =>
+                speakMeridianPtBr(
+                  'Olá, Senhor Igor. Inteligência Meridian pronta para ajudar com sua agenda, finanças e faculdade.',
+                  selectedVoice
+                )
+              }
+            >
+              <Play size={13} />
+              <span>Ouvir prévia</span>
+            </button>
+          </div>
+        </div>
       </section>
 
       {/* 1. SINCRONIZAÇÃO EM NUVEM CRIPTOGRAFADA (ZERO-KNOWLEDGE — CUSTO R$ 0,00) */}
