@@ -1,3 +1,4 @@
+import { sanitizeGeminiApiKey, testGeminiApiKey } from '../../services/meridianAiService';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -93,19 +94,39 @@ export function SettingsPage() {
   const [portalUrl, setPortalUrl] = useState(data.userPreferences.academicPortalUrl);
   const [geminiApiKey, setGeminiApiKey] = useState(data.userPreferences.geminiApiKey || '');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [testingGemini, setTestingGemini] = useState(false);
+  const [geminiTestResult, setGeminiTestResult] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
 
   const handleSaveGeminiKey = async () => {
+    const clean = sanitizeGeminiApiKey(geminiApiKey);
+    setGeminiApiKey(clean);
+    setGeminiTestResult(null);
     await saveUserPreferences({
       ...data.userPreferences,
-      geminiApiKey: geminiApiKey.trim(),
+      geminiApiKey: clean,
     });
     await refreshData();
     showToast(
-      geminiApiKey.trim()
+      clean
         ? 'Chave da Inteligência Meridian salva e sincronizada na nuvem criptografada.'
         : 'Chave da API Gemini removida.',
       'success'
     );
+  };
+
+  const handleTestGeminiKey = async () => {
+    const clean = sanitizeGeminiApiKey(geminiApiKey);
+    setGeminiApiKey(clean);
+    setTestingGemini(true);
+    setGeminiTestResult(null);
+    try {
+      const res = await testGeminiApiKey(clean);
+      setGeminiTestResult(res);
+    } finally {
+      setTestingGemini(false);
+    }
   };
   const [urlsError, setUrlsError] = useState('');
 
@@ -674,6 +695,15 @@ export function SettingsPage() {
             Salvar chave
           </button>
 
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={testingGemini || !geminiApiKey.trim()}
+            onClick={() => void handleTestGeminiKey()}
+          >
+            {testingGemini ? 'Testando...' : 'Testar Conexão'}
+          </button>
+
           {data.userPreferences.geminiApiKey && (
             <button
               type="button"
@@ -693,6 +723,18 @@ export function SettingsPage() {
             </button>
           )}
         </div>
+
+        {geminiTestResult && (
+          <div
+            style={{
+              marginTop: 10,
+              fontSize: '0.8rem',
+              color: geminiTestResult.ok ? 'var(--accent-bronze)' : '#ef4444',
+            }}
+          >
+            {geminiTestResult.message}
+          </div>
+        )}
       </section>
 
       {/* 1. SINCRONIZAÇÃO EM NUVEM CRIPTOGRAFADA (ZERO-KNOWLEDGE — CUSTO R$ 0,00) */}

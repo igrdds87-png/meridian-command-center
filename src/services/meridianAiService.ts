@@ -7,9 +7,19 @@ import {
   deleteReminder,
 } from '../database/repositories';
 import type { CalendarEvent, FinanceExpense, Reminder } from '../database/types';
-import { getCurrentMonthKey } from '../modules/finance/financeEngine';
-import { getTodayStr } from '../utils/dates';
+import {
+  calculateMonthSummary,
+  formatCurrency,
+  getCurrentMonthKey,
+  getExpensesForMonth,
+  getIncomeForMonth,
+} from '../modules/finance/financeEngine';
+import { getTodayStr, isDateOverdue } from '../utils/dates';
 import { buildMeridianContext } from './meridianContextBuilder';
+
+export function sanitizeGeminiApiKey(raw: string): string {
+  return String(raw || '').replace(/[\r\n\s]+/g, '').trim();
+}
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
@@ -288,52 +298,164 @@ async function executeFunctionCall(
   };
 }
 
+async function answerWithLocalFallback(userMessage: string, reason: string): Promise<MeridianAiResult> {
+  const snapshot = await loadAllData();
+  const today = getTodayStr();
+  const q = userMessage.toLowerCase();
+  const note = `\n\n(Modo local offline: ${reason})`;
+
+  // Finanças
+  if (/(finan|saldo|pagar|conta|dinheiro|gasto|parcela|fatura|receita|sal[áa]rio)/.test(q)) {
+    const monthKey = getCurrentMonthKey();
+    const income = getIncomeForMonth(snapshot.finance.incomeConfig, monthKey);
+    const items = getExpensesForMonth(snapshot.finance.expenses, monthKey, snapshot.finance.statuses);
+    const sum = calculateMonthSummary(items, income);
+    const pendentes = sum.igorTotalCount - sum.igorPaidCount;
+    return {
+      reply:
+        `Resumo financeiro de ${monthKey}, Senhor Igor:\n` +
+        `• Saldo previsto: ${formatCurrency(sum.saldoPrevisto)}\n` +
+        `• Falta pagar: ${formatCurrency(sum.totalIgorPendente)} (${pendentes} conta(s) pendente(s))` +
+        note,
+    };
+  }
+
+  // Pendências / atrasados / agenda / hoje / tarefas / lembretes
+  if (/(hoje|agenda|tarefa|lembrete|pend[êe]ncia|atrasad|compromisso|dia)/.test(q)) {
+    const overdueRems = snapshot.reminders.filter(
+      (r) => !r.completed && Boolean(r.date && isDateOverdue(r.date, r.time))
+    );
+    const todayRems = snapshot.reminders.filter((r) => !r.completed && r.date === today);
+    const todayEvts = snapshot.calendarEvents.filter((ev) => ev.date === today);
+    const todayActs = snapshot.academicActivities.filter(
+      (a) => a.status !== 'Cancelado' && a.status !== 'Concluído' && (a.dueDate || a.date) === today
+    );
+
+    const lines: string[] = [];
+    if (overdueRems.length > 0) {
+      lines.push(`• Atrasados (${overdueRems.length}): ${overdueRems.map((r) => r.title).join(', ')}`);
+    }
+    if (todayEvts.length > 0) {
+      lines.push(`• Agenda hoje: ${todayEvts.map((e) => e.title).join(', ')}`);
+    }
+    if (todayRems.length > 0) {
+      lines.push(`• Lembretes hoje: ${todayRems.map((r) => r.title).join(', ')}`);
+    }
+    if (todayActs.length > 0) {
+      lines.push(`• Faculdade hoje: ${todayActs.map((a) => a.title).join(', ')}`);
+    }
+
+    return {
+      reply:
+        (lines.length > 0
+          ? `Resumo interno de hoje, Senhor Igor:\n${lines.join('\n')}`
+          : 'Sem compromissos, tarefas ou pendências atrasadas para hoje, Senhor Igor.') + note,
+    };
+  }
+
+  // Faculdade
+  if (/(faculdade|prova|disciplina|mat[ée]ria|acad[êe]mic|calend[áa]rio|pdf|recesso)/.test(q)) {
+    const activeActs = snapshot.academicActivities.filter(
+      (a) => a.status !== 'Concluído' && a.status !== 'Entregue' && a.status !== 'Cancelado'
+    );
+    return {
+      reply:
+        `Na Faculdade há ${snapshot.academicSubjects.length} disciplina(s) e ${activeActs.length} atividade(s) em aberto` +
+        (snapshot.officialCalendarPdf
+          ? `. O PDF "${snapshot.officialCalendarPdf.filename}" está salvo (conecte a API Gemini para consultas detalhadas no texto do PDF).`
+          : '.') +
+        note,
+    };
+  }
+
+  return {
+    reply:
+      'Não tenho acesso a informações externas, Senhor Igor. Opero estritamente com os registros internos da Meridian.' +
+      note,
+  };
+}
+
+export async function testGeminiApiKey(
+  rawApiKey: string
+): Promise<{ ok: boolean; message: string }> {
+  const cleanKey = sanitizeGeminiApiKey(rawApiKey);
+  if (!cleanKey) {
+    return { ok: false, message: 'Cole sua chave da API Gemini antes de testar.' };
+  }
+
+  try {
+    const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Responda apenas: OK' }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 8 },
+      }),
+    });
+
+    if (res.ok) {
+      return { ok: true, message: 'Conexão ativa com gemini-2.5-flash!' };
+    }
+    if (res.status === 400 || res.status === 403) {
+      return { ok: false, message: 'Chave inválida ou sem permissão no Google AI Studio.' };
+    }
+    if (res.status === 429) {
+      return { ok: false, message: 'Cota temporariamente excedida (HTTP 429). Tente em instantes.' };
+    }
+    return { ok: false, message: `Erro na API Gemini (HTTP ${res.status}).` };
+  } catch {
+    return {
+      ok: false,
+      message:
+        'Bloqueio de rede ou extensão/escudo do navegador impediu o acesso a generativelanguage.googleapis.com.',
+    };
+  }
+}
+
 export async function askMeridianAssistant(
   userMessage: string,
   apiKey: string
 ): Promise<MeridianAiResult> {
-  const cleanKey = apiKey.trim();
+  const cleanKey = sanitizeGeminiApiKey(apiKey);
   if (!cleanKey) {
-    throw new Error('Configure sua chave gratuita da API Gemini em Configurações > Inteligência Meridian.');
+    return answerWithLocalFallback(userMessage, 'chave Gemini não configurada');
   }
 
   const ctx = await buildMeridianContext();
 
   const userParts: Array<Record<string, unknown>> = [
     { text: `CONTEXTO INTERNO ATUAL DA MERIDIAN:\n${ctx.textContext}` },
+    { text: `PERGUNTA / COMANDO DO SENHOR IGOR:\n${userMessage}` },
   ];
-  if (ctx.pdfInlineData) {
-    userParts.push({
-      inlineData: {
-        mimeType: ctx.pdfInlineData.mimeType,
-        data: ctx.pdfInlineData.data,
-      },
-    });
-  }
-  userParts.push({ text: `PERGUNTA / COMANDO DO SENHOR IGOR:\n${userMessage}` });
 
-  const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: SYSTEM_INSTRUCTION }],
-      },
-      contents: [{ role: 'user', parts: userParts }],
-      tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
-      generationConfig: {
-        temperature: 0.1,
-      },
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: SYSTEM_INSTRUCTION }],
+        },
+        contents: [{ role: 'user', parts: userParts }],
+        tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
+        generationConfig: {
+          temperature: 0.1,
+        },
+      }),
+    });
+  } catch {
+    return answerWithLocalFallback(userMessage, 'sem acesso à API Gemini no momento');
+  }
 
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(
+    const reason =
       res.status === 400 || res.status === 403
-        ? 'Chave da API Gemini inválida ou sem permissão. Verifique em Configurações.'
-        : `Erro ao consultar a Inteligência Meridian (${res.status}): ${errText.slice(0, 120)}`
-    );
+        ? 'chave Gemini inválida'
+        : res.status === 429
+          ? 'cota da API Gemini excedida'
+          : `API indisponível (${res.status})`;
+    return answerWithLocalFallback(userMessage, reason);
   }
 
   const json = (await res.json()) as {

@@ -14,18 +14,6 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export interface MeridianBuiltContext {
   textContext: string;
-  pdfInlineData: { mimeType: 'application/pdf'; data: string; filename: string } | null;
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
 }
 
 async function extractPdfTextAllPages(buffer: ArrayBuffer): Promise<string> {
@@ -164,14 +152,8 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
   };
 
   let pdfText = '';
-  let pdfInlineData: MeridianBuiltContext['pdfInlineData'] = null;
   if (snapshot.officialCalendarPdf?.data) {
     pdfText = await extractPdfTextAllPages(snapshot.officialCalendarPdf.data);
-    pdfInlineData = {
-      mimeType: 'application/pdf',
-      data: arrayBufferToBase64(snapshot.officialCalendarPdf.data),
-      filename: snapshot.officialCalendarPdf.filename,
-    };
   }
 
   const sections = [
@@ -194,13 +176,12 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
   if (snapshot.officialCalendarPdf) {
     sections.push(
       ``,
-      `=== PDF DO CALENDÁRIO ACADÊMICO (${snapshot.officialCalendarPdf.filename}) ===`,
-      pdfText || '(PDF anexado em modo multimodal para leitura visual direta.)'
+      `=== TEXTO COMPLETO DO PDF DO CALENDÁRIO ACADÊMICO (${snapshot.officialCalendarPdf.filename}) ===`,
+      pdfText || '(O PDF está salvo na Meridian, mas não contém camada de texto selecionável.)'
     );
   }
 
   return {
     textContext: sections.join('\n'),
-    pdfInlineData,
   };
 }
