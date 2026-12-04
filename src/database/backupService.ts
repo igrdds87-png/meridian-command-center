@@ -283,11 +283,13 @@ function sanitizePreferences(raw: unknown): UserPreferences {
   const p = raw as Record<string, unknown>;
   const assistantRaw = asCleanStr(p.assistantUrl, 500);
   const portalRaw = asCleanStr(p.academicPortalUrl, 500);
+  const geminiKeyRaw = asCleanStr(p.geminiApiKey, 200);
   // Por segurança, o hash do PIN não é importado silenciosamente sobre outro dispositivo
   return {
     assistantUrl: isSafeHttpsUrl(assistantRaw) ? assistantRaw : '',
     academicPortalUrl: isSafeHttpsUrl(portalRaw) ? portalRaw : '',
     privacyModeDefault: Boolean(p.privacyModeDefault),
+    geminiApiKey: geminiKeyRaw,
     pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
   };
 }
@@ -700,6 +702,11 @@ export async function applyImportedBackup(
       mode === 'replace'
         ? payload.data.userPreferences.privacyModeDefault
         : currentPrefs.privacyModeDefault,
+    geminiApiKey:
+      typeof payload.data.userPreferences.geminiApiKey === 'string' &&
+      payload.data.userPreferences.geminiApiKey.trim().length > 0
+        ? payload.data.userPreferences.geminiApiKey.trim()
+        : currentPrefs.geminiApiKey || '',
     pinConfig: currentPrefs.pinConfig,
   };
   await tx.objectStore('userPreferences').put({ key: 'preferences', value: nextPrefs });

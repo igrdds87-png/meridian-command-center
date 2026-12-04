@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useApp } from '../app/AppContext';
+import { MeridianAssistantBar } from '../components/MeridianAssistantBar';
 import { Header } from './Header';
 import { TopNavPill } from './TopNavPill';
 
@@ -20,6 +21,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="app-shell">
       <Header />
       <TopNavPill />
+      <MeridianAssistantBar />
 
       {!isResting && (
         <main className="app-main">

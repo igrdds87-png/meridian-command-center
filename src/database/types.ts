@@ -158,6 +158,7 @@ export interface UserPreferences {
   academicPortalUrl: string;
   privacyModeDefault: boolean;
   pinConfig: PinConfig;
+  geminiApiKey?: string;
 }
 
 export interface NotificationSettings {

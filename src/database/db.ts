@@ -67,6 +67,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   assistantUrl: DEFAULT_ASSISTANT_URL,
   academicPortalUrl: AVA_CEAP_URL,
   privacyModeDefault: false,
+  geminiApiKey: '',
   pinConfig: {
     enabled: true,
     salt: '7f4c9a2e1b8d6035a9e24c7f10b58d3e',

@@ -3194,3 +3194,195 @@
   font-size: 0.84rem;
   color: var(--status-danger);
 }
+
+
+/* ==========================================================================
+   INTELIGÊNCIA MERIDIAN — BARRA FLUTUANTE MINIMALISTA DE VOZ E TEXTO
+   ========================================================================== */
+.header-voice-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(179, 146, 93, 0.35);
+  background: transparent;
+  color: #b3925d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+[data-theme='dark'] .header-voice-btn {
+  color: #c5a46d;
+  border-color: rgba(197, 164, 109, 0.38);
+}
+
+.header-voice-btn:hover {
+  background-color: rgba(179, 146, 93, 0.12);
+  border-color: #b3925d;
+  transform: translateY(-1px);
+}
+
+.meridian-ai-overlay {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 24px);
+  max-width: 620px;
+  z-index: 9999;
+  animation: meridianReveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.meridian-ai-bar {
+  background-color: #ffffff;
+  border: 1px solid rgba(179, 146, 93, 0.32);
+  border-radius: 18px;
+  padding: 14px 16px;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-theme='dark'] .meridian-ai-bar {
+  background-color: #16181d;
+  border-color: rgba(197, 164, 109, 0.32);
+}
+
+.meridian-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.meridian-ai-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-bronze);
+}
+
+.meridian-ai-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+}
+
+.meridian-ai-wave i {
+  display: block;
+  width: 2.5px;
+  height: 6px;
+  border-radius: 2px;
+  background-color: #ef4444;
+  animation: meridianWaveBounce 0.7s ease-in-out infinite alternate;
+}
+
+.meridian-ai-wave i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+.meridian-ai-wave i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+.meridian-ai-wave i:nth-child(4) {
+  animation-delay: 0.42s;
+}
+
+@keyframes meridianWaveBounce {
+  from {
+    height: 4px;
+  }
+  to {
+    height: 14px;
+  }
+}
+
+.meridian-ai-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.meridian-ai-mic-btn,
+.meridian-ai-send-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-subtle);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.meridian-ai-mic-btn.listening {
+  background-color: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.meridian-ai-send-btn {
+  background-color: #b3925d;
+  border-color: #b3925d;
+  color: #ffffff;
+}
+
+.meridian-ai-send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.meridian-ai-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.meridian-ai-input:focus {
+  border-color: var(--accent-bronze);
+}
+
+.meridian-ai-error {
+  font-size: 0.8rem;
+  color: #ef4444;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background-color: rgba(239, 68, 68, 0.08);
+}
+
+.meridian-ai-reply {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.meridian-ai-undo-row {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}

@@ -88,9 +88,25 @@ export function SettingsPage() {
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [cloudError, setCloudError] = useState('');
 
-  // Links Principais
+  // Links Principais & Inteligência Meridian (API Gemini)
   const [assistantUrl, setAssistantUrl] = useState(data.userPreferences.assistantUrl);
   const [portalUrl, setPortalUrl] = useState(data.userPreferences.academicPortalUrl);
+  const [geminiApiKey, setGeminiApiKey] = useState(data.userPreferences.geminiApiKey || '');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+
+  const handleSaveGeminiKey = async () => {
+    await saveUserPreferences({
+      ...data.userPreferences,
+      geminiApiKey: geminiApiKey.trim(),
+    });
+    await refreshData();
+    showToast(
+      geminiApiKey.trim()
+        ? 'Chave da Inteligência Meridian salva e sincronizada na nuvem criptografada.'
+        : 'Chave da API Gemini removida.',
+      'success'
+    );
+  };
   const [urlsError, setUrlsError] = useState('');
 
   // Atalhos Acesso Rápido
@@ -589,6 +605,93 @@ export function SettingsPage() {
               <span>Escuro</span>
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* INTELIGÊNCIA MERIDIAN (API GEMINI — CUSTO R$ 0,00) */}
+      <section className="card" style={{ padding: 20 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600 }}>
+              Inteligência Meridian (API Gemini)
+            </h2>
+            <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              Motor gratuito <code>gemini-2.5-flash</code> em escopo estritamente fechado nos seus
+              dados internos e PDF acadêmico. A chave fica criptografada em AES-256-GCM na nuvem.
+            </p>
+          </div>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-secondary"
+            style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}
+          >
+            <span>Gerar chave gratuita</span>
+            <ExternalLink size={13} />
+          </a>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 260px' }}>
+            <input
+              type={showGeminiKey ? 'text' : 'password'}
+              className="input"
+              value={geminiApiKey}
+              onChange={(e) => setGeminiApiKey(e.target.value)}
+              placeholder="Cole sua chave AIza... do Google AI Studio"
+              autoComplete="off"
+              style={{ paddingRight: 40 }}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setShowGeminiKey((v) => !v)}
+              aria-label={showGeminiKey ? 'Ocultar chave' : 'Mostrar chave'}
+              style={{
+                position: 'absolute',
+                right: 4,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                width: 30,
+                height: 30,
+              }}
+            >
+              {showGeminiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
+
+          <button type="button" className="btn btn-primary" onClick={() => void handleSaveGeminiKey()}>
+            Salvar chave
+          </button>
+
+          {data.userPreferences.geminiApiKey && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setGeminiApiKey('');
+                void saveUserPreferences({
+                  ...data.userPreferences,
+                  geminiApiKey: '',
+                }).then(() => {
+                  void refreshData();
+                  showToast('Chave da API Gemini removida.', 'info');
+                });
+              }}
+            >
+              Remover
+            </button>
+          )}
         </div>
       </section>
 

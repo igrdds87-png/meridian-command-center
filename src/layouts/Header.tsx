@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
+  AudioLines,
   Calendar,
   CheckSquare,
   GraduationCap,
@@ -213,8 +214,18 @@ export function Header() {
             <MeridianLogo size={38} />
           </button>
 
-          {/* Direita: Botão circular "+" (Criação Rápida) + Engrenagem de Configurações */}
+          {/* Direita: Voz/Inteligência Meridian + Botão "+" + Engrenagem de Configurações */}
           <div className="meridian-header-right" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="header-voice-btn"
+              onClick={() => window.dispatchEvent(new Event('meridian:toggle-assistant'))}
+              title="Inteligência Meridian (Alt + M)"
+              aria-label="Abrir Inteligência Meridian"
+            >
+              <AudioLines size={16} strokeWidth={1.85} />
+            </button>
+
             <div ref={createRef} style={{ position: 'relative' }}>
               <button
                 type="button"
