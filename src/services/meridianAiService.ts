@@ -18,7 +18,7 @@ import { getTodayStr, isDateOverdue } from '../utils/dates';
 import { buildMeridianContext } from './meridianContextBuilder';
 
 export function sanitizeGeminiApiKey(raw: string): string {
-  return String(raw || '').replace(/[\r\n\s]+/g, '').trim();
+  return String(raw || '').replace(/[\s\r\n"']/g, '').trim();
 }
 
 const GEMINI_ENDPOINT =
@@ -386,7 +386,7 @@ export async function testGeminiApiKey(
   try {
     const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: 'Responda apenas: OK' }] }],
         generationConfig: { temperature: 0, maxOutputTokens: 8 },
@@ -394,20 +394,32 @@ export async function testGeminiApiKey(
     });
 
     if (res.ok) {
-      return { ok: true, message: 'Conexão ativa com gemini-2.5-flash!' };
+      return { ok: true, message: 'Conexão ativa com Gemini 2.5 Flash' };
     }
-    if (res.status === 400 || res.status === 403) {
-      return { ok: false, message: 'Chave inválida ou sem permissão no Google AI Studio.' };
+
+    const rawBody = await res.text().catch(() => '');
+    let detail = rawBody.slice(0, 260);
+    try {
+      const parsed = JSON.parse(rawBody) as {
+        error?: { status?: string; message?: string; code?: number };
+      };
+      if (parsed?.error) {
+        const parts = [parsed.error.status, parsed.error.message].filter(Boolean);
+        if (parts.length > 0) detail = parts.join(' — ');
+      }
+    } catch {
+      // mantém texto bruto
     }
-    if (res.status === 429) {
-      return { ok: false, message: 'Cota temporariamente excedida (HTTP 429). Tente em instantes.' };
-    }
-    return { ok: false, message: `Erro na API Gemini (HTTP ${res.status}).` };
-  } catch {
+
     return {
       ok: false,
-      message:
-        'Bloqueio de rede ou extensão/escudo do navegador impediu o acesso a generativelanguage.googleapis.com.',
+      message: `HTTP ${res.status}: ${detail || res.statusText || 'Erro desconhecido da API'}`,
+    };
+  } catch (err) {
+    const e = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return {
+      ok: false,
+      message: `Erro de rede/fetch (${e})`,
     };
   }
 }
@@ -432,7 +444,7 @@ export async function askMeridianAssistant(
   try {
     res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify({
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],
