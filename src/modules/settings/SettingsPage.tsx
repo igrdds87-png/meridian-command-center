@@ -1,10 +1,10 @@
 import { sanitizeGeminiApiKey, testGeminiApiKey } from '../../services/meridianAiService';
 import {
-  getFemalePtBrVoices,
-  getSavedVoiceName,
-  saveVoiceName,
-  speakMeridianPtBr,
-} from '../../services/meridianVoiceService';
+  getSavedNeuralVoiceMode,
+  saveNeuralVoiceMode,
+  speakMeridianNeural,
+  type MeridianVoiceMode,
+} from '../../services/meridianVoice';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -104,20 +104,10 @@ export function SettingsPage() {
   const [geminiTestResult, setGeminiTestResult] = useState<{ ok: boolean; message: string } | null>(
     null
   );
-  const [femaleVoices, setFemaleVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [selectedVoice, setSelectedVoice] = useState<string>(() => getSavedVoiceName());
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const loadVoices = () => {
-      setFemaleVoices(getFemalePtBrVoices());
-    };
-    loadVoices();
-    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
-    return () => {
-      window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-    };
-  }, []);
+  const [neuralVoiceMode, setNeuralVoiceMode] = useState<MeridianVoiceMode>(() =>
+    getSavedNeuralVoiceMode()
+  );
+  const [previewingVoice, setPreviewingVoice] = useState(false);
 
   const handleSaveGeminiKey = async () => {
     const clean = sanitizeGeminiApiKey(geminiApiKey);
@@ -771,7 +761,7 @@ export function SettingsPage() {
           <div style={{ minWidth: 160 }}>
             <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Voz da Assistente</div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Voz feminina natural em português (pt-BR)
+              Voz neural humana (Gemini Native Audio) com fallback offline
             </div>
           </div>
 
@@ -779,36 +769,36 @@ export function SettingsPage() {
             <select
               className="input"
               aria-label="Voz da Assistente"
-              value={selectedVoice}
+              value={neuralVoiceMode}
               onChange={(e) => {
-                const val = e.target.value;
-                setSelectedVoice(val);
-                saveVoiceName(val);
+                const val = e.target.value as MeridianVoiceMode;
+                setNeuralVoiceMode(val);
+                saveNeuralVoiceMode(val);
                 showToast('Voz da assistente atualizada.', 'success');
               }}
-              style={{ maxWidth: 240, minHeight: 36 }}
+              style={{ maxWidth: 250, minHeight: 36 }}
             >
-              <option value="">Automática (melhor voz feminina)</option>
-              {femaleVoices.map((v) => (
-                <option key={v.name} value={v.name}>
-                  {v.name}
-                </option>
-              ))}
+              <option value="Aoede">Aoede — Calorosa e natural (Neural)</option>
+              <option value="Leda">Leda — Clara e executiva (Neural)</option>
+              <option value="offline">Voz Local do Aparelho (Offline)</option>
             </select>
 
             <button
               type="button"
               className="btn btn-secondary"
               style={{ minHeight: 36 }}
-              onClick={() =>
-                speakMeridianPtBr(
+              disabled={previewingVoice}
+              onClick={() => {
+                setPreviewingVoice(true);
+                void speakMeridianNeural(
                   'Olá, Senhor Igor. Inteligência Meridian pronta para ajudar com sua agenda, finanças e faculdade.',
-                  selectedVoice
-                )
-              }
+                  geminiApiKey || data.userPreferences.geminiApiKey || '',
+                  neuralVoiceMode
+                ).finally(() => setPreviewingVoice(false));
+              }}
             >
               <Play size={13} />
-              <span>Ouvir prévia</span>
+              <span>{previewingVoice ? 'Gerando...' : 'Ouvir prévia'}</span>
             </button>
           </div>
         </div>

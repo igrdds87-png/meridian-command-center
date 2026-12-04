@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { askMeridianAssistant } from '../services/meridianAiService';
-import { speakMeridianPtBr } from '../services/meridianVoiceService';
+import { speakMeridianNeural, stopMeridianVoice } from '../services/meridianVoice';
 
 interface SpeechRecognitionEventLike {
   results: {
@@ -59,9 +59,9 @@ export function MeridianAssistantBar() {
   const speakPtBr = useCallback(
     (text: string) => {
       if (mutedSpeech) return;
-      speakMeridianPtBr(text);
+      void speakMeridianNeural(text, data.userPreferences.geminiApiKey || '');
     },
-    [mutedSpeech]
+    [data.userPreferences.geminiApiKey, mutedSpeech]
   );
 
   const stopListening = useCallback(() => {
@@ -242,7 +242,7 @@ export function MeridianAssistantBar() {
               onClick={() => {
                 setMutedSpeech((m) => {
                   const next = !m;
-                  if (next && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+                  if (next) stopMeridianVoice();
                   return next;
                 });
               }}
