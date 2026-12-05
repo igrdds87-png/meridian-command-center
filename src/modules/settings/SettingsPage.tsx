@@ -19,8 +19,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Fingerprint,
-  KeyRound,
   Link2,
   Lock,
   Monitor,
@@ -28,11 +26,9 @@ import {
   Play,
   Plus,
   RefreshCw,
-  Shield,
   Sun,
   Trash2,
   Upload,
-  Wallet,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { BackButton } from '../../components/BackButton';
@@ -77,7 +73,6 @@ export function SettingsPage() {
     data,
     refreshData,
     showToast,
-    lockNow,
     cloudMeta,
     cloudStatus,
     cloudError: contextCloudError,
@@ -150,7 +145,7 @@ export function SettingsPage() {
   const [linkError, setLinkError] = useState('');
 
   // PIN & Biometria WebAuthn
-  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [_biometricSupported, setBiometricSupported] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinValue, setPinValue] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
@@ -170,10 +165,10 @@ export function SettingsPage() {
   // Importação Segura
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const legacyFinanceFileRef = useRef<HTMLInputElement | null>(null);
-  const [legacyImportMode, setLegacyImportMode] = useState<'merge' | 'replace'>('replace');
+  const [_legacyImportMode, _setLegacyImportMode] = useState<'merge' | 'replace'>('replace');
   const [legacyGistToken, setLegacyGistToken] = useState('');
-  const [legacyImporting, setLegacyImporting] = useState(false);
-  const [legacyError, setLegacyError] = useState('');
+  const [_legacyImporting, setLegacyImporting] = useState(false);
+  const [_legacyError, setLegacyError] = useState('');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [importPassOpen, setImportPassOpen] = useState(false);
   const [importPassword, setImportPassword] = useState('');
@@ -352,7 +347,7 @@ export function SettingsPage() {
     showToast('Bloqueio por PIN local ativado.', 'success');
   };
 
-  const handleEnableBiometric = async () => {
+  const _handleEnableBiometric = async () => {
     try {
       const credId = await registerDeviceBiometric();
       await saveUserPreferences({
@@ -372,7 +367,7 @@ export function SettingsPage() {
     }
   };
 
-  const handleDisableBiometric = async () => {
+  const _handleDisableBiometric = async () => {
     const stillHasPin = Boolean(data.userPreferences.pinConfig.hash);
     await saveUserPreferences({
       ...data.userPreferences,
@@ -387,7 +382,7 @@ export function SettingsPage() {
     showToast('Biometria desativada neste dispositivo.', 'info');
   };
 
-  const handleUpdatePinTimeout = async (minutes: number) => {
+  const _handleUpdatePinTimeout = async (minutes: number) => {
     setPinTimeout(minutes);
     await saveUserPreferences({
       ...data.userPreferences,
@@ -400,7 +395,7 @@ export function SettingsPage() {
     showToast('Tempo de bloqueio automático atualizado.', 'info');
   };
 
-  const handleDisableAllLock = async () => {
+  const _handleDisableAllLock = async () => {
     await saveUserPreferences({
       ...data.userPreferences,
       pinConfig: {
@@ -498,16 +493,16 @@ export function SettingsPage() {
   };
 
   /* ==================== MIGRAÇÃO DO SISTEMA FINANCEIRO ANTIGO ==================== */
-  const handleImportLegacyFinanceFile = async (file: File | null) => {
+  const _handleImportLegacyFinanceFile = async (file: File | null) => {
     if (!file) return;
     setLegacyError('');
     setLegacyImporting(true);
     try {
-      const res = await importLegacyFinanceJsonFile(file, legacyImportMode);
+      const res = await importLegacyFinanceJsonFile(file, _legacyImportMode);
       await refreshData();
       showToast(
         `${res.expensesCount} lançamentos importados para Finanças (${
-          legacyImportMode === 'replace' ? 'base financeira substituída' : 'mesclados'
+          _legacyImportMode === 'replace' ? 'base financeira substituída' : 'mesclados'
         }).`,
         'success'
       );
@@ -519,7 +514,7 @@ export function SettingsPage() {
     }
   };
 
-  const handleImportLegacyFinanceConnected = async () => {
+  const _handleImportLegacyFinanceConnected = async () => {
     setLegacyError('');
     setLegacyImporting(true);
     try {
@@ -536,7 +531,7 @@ export function SettingsPage() {
     }
   };
 
-  const handleImportLegacyFinanceGist = async (e: React.FormEvent) => {
+  const _handleImportLegacyFinanceGist = async (e: React.FormEvent) => {
     e.preventDefault();
     setLegacyError('');
     setLegacyImporting(true);
@@ -576,8 +571,9 @@ export function SettingsPage() {
   const pinCfg = data.userPreferences.pinConfig;
   const pinEnabled = Boolean(pinCfg.enabled && pinCfg.hash);
   const biometricEnabled = Boolean(pinCfg.enabled && pinCfg.biometricEnabled && pinCfg.biometricCredentialId);
-  const anyLockActive = pinEnabled || biometricEnabled;
+  const _anyLockActive = pinEnabled || biometricEnabled;
 
+  void [_biometricSupported, _legacyImportMode, _setLegacyImportMode, _legacyImporting, _legacyError, _handleEnableBiometric, _handleDisableBiometric, _handleUpdatePinTimeout, _handleDisableAllLock, _handleImportLegacyFinanceFile, _handleImportLegacyFinanceConnected, _handleImportLegacyFinanceGist, _anyLockActive];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       <div>
@@ -588,7 +584,7 @@ export function SettingsPage() {
           <div>
             <h1 className="module-title">Configurações</h1>
             <p className="module-subtitle">
-              Nuvem criptografada Zero-Knowledge, aparência, biometria, PIN, atalhos e backups
+              Nuvem criptografada Zero-Knowledge, aparência, atalhos e backups
             </p>
           </div>
         </div>
@@ -970,97 +966,6 @@ export function SettingsPage() {
         )}
       </section>
 
-      {/* 2. SEGURANÇA: BLOQUEIO A CADA 10 MINUTOS + BIOMETRIA NATIVA + PIN */}
-      <section className="card" style={{ padding: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <Shield size={18} color="var(--accent-bronze)" />
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>
-            Biometria e Bloqueio Automático (10 min)
-          </h2>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Biometria WebAuthn + PIN */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <Lock size={15} color="var(--accent-bronze)" />
-                  <span>Bloqueio de Tela (Biometria & PIN)</span>
-                  <span className={`badge ${anyLockActive ? 'badge-success' : ''}`}>
-                    {anyLockActive ? 'Protegido' : 'Desativado'}
-                  </span>
-                </div>
-                <p style={{ margin: '6px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: 580 }}>
-                  Bloqueia automaticamente após <strong>{pinTimeout === 0 ? 'reabertura imediata' : `${pinTimeout} min de inatividade`}</strong>.
-                  O PIN é salvo apenas como hash SHA-256 com salt local; a biometria usa WebAuthn nativo do celular/computador.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {biometricSupported && (
-                  biometricEnabled ? (
-                    <button type="button" className="btn btn-secondary" onClick={() => void handleDisableBiometric()}>
-                      <Fingerprint size={15} />
-                      <span>Desativar Biometria</span>
-                    </button>
-                  ) : (
-                    <button type="button" className="btn btn-primary" onClick={() => void handleEnableBiometric()}>
-                      <Fingerprint size={15} />
-                      <span>Ativar Biometria</span>
-                    </button>
-                  )
-                )}
-
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setPinValue('');
-                    setPinConfirm('');
-                    setPinError('');
-                    setPinModalOpen(true);
-                  }}
-                >
-                  <KeyRound size={15} />
-                  <span>{pinEnabled ? 'Alterar PIN' : 'Configurar PIN'}</span>
-                </button>
-
-                {anyLockActive && (
-                  <>
-                    <button type="button" className="btn btn-secondary" onClick={lockNow}>
-                      Bloquear agora
-                    </button>
-                    <button type="button" className="btn btn-danger" onClick={() => void handleDisableAllLock()}>
-                      Desativar Bloqueio
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {anyLockActive && (
-              <div style={{ marginTop: 14, maxWidth: 280 }}>
-                <label className="field">
-                  <span className="field-label">Bloquear automaticamente por inatividade</span>
-                  <select
-                    className="select"
-                    value={pinTimeout}
-                    onChange={(e) => void handleUpdatePinTimeout(Number(e.target.value))}
-                  >
-                    <option value={0}>Imediato (sempre ao reabrir)</option>
-                    <option value={1}>Após 1 minuto</option>
-                    <option value={5}>Após 5 minutos</option>
-                    <option value={10}>Após 10 minutos (Padrão)</option>
-                    <option value={30}>Após 30 minutos</option>
-                  </select>
-                </label>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
       {/* 2B. ABERTURA CINEMATOGRÁFICA (5s · IMAX 70mm + WEB AUDIO API) */}
       <section className="card" style={{ padding: 20 }}>
         <div
@@ -1314,116 +1219,6 @@ export function SettingsPage() {
             onChange={(e) => void handleFileChosen(e.target.files?.[0] || null)}
           />
         </div>
-      </section>
-
-      {/* 5B. MIGRAÇÃO DO SISTEMA FINANCEIRO ANTIGO */}
-      <section className="card" style={{ padding: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <Wallet size={18} color="var(--accent-bronze)" />
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>
-            Importar Lançamentos do Sistema Financeiro Antigo
-          </h2>
-        </div>
-        <p style={{ margin: '0 0 14px', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          Traga todas as suas despesas, salários, parcelas e histórico de pagamentos do aplicativo
-          financeiro anterior diretamente para o módulo nativo <strong>Finanças</strong> (os dados
-          são mesclados sem apagar nada existente e passam a sincronizar na nuvem criptografada da Meridian).
-        </p>
-
-        {legacyError && (
-          <div className="form-error" style={{ marginBottom: 12 }}>
-            {legacyError}
-          </div>
-        )}
-
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
-          <div className="fin-segment" style={{ width: 'auto' }}>
-            <button
-              type="button"
-              className={`fin-segment-btn ${legacyImportMode === 'replace' ? 'active' : ''}`}
-              style={{ padding: '6px 12px' }}
-              onClick={() => setLegacyImportMode('replace')}
-            >
-              Substituir Finanças
-            </button>
-            <button
-              type="button"
-              className={`fin-segment-btn ${legacyImportMode === 'merge' ? 'active' : ''}`}
-              style={{ padding: '6px 12px' }}
-              onClick={() => setLegacyImportMode('merge')}
-            >
-              Mesclar com atuais
-            </button>
-          </div>
-
-          {cloudMeta.connected && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={legacyImporting}
-              onClick={() => void handleImportLegacyFinanceConnected()}
-            >
-              <Cloud size={15} />
-              <span>
-                {legacyImporting
-                  ? 'Importando histórico...'
-                  : `Importar do Financeiro Antigo (@${cloudMeta.username})`}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={legacyImporting}
-            onClick={() => legacyFinanceFileRef.current?.click()}
-          >
-            <Upload size={15} />
-            <span>Importar Lançamentos (.json)</span>
-          </button>
-
-          <input
-            ref={legacyFinanceFileRef}
-            type="file"
-            accept=".json,application/json"
-            style={{ display: 'none' }}
-            onChange={(e) => void handleImportLegacyFinanceFile(e.target.files?.[0] || null)}
-          />
-        </div>
-
-        <form
-          onSubmit={(e) => void handleImportLegacyFinanceGist(e)}
-          style={{
-            borderTop: '1px solid var(--border-subtle)',
-            paddingTop: 14,
-            display: 'flex',
-            gap: 10,
-            flexWrap: 'wrap',
-            alignItems: 'flex-end',
-          }}
-        >
-          <label className="field" style={{ flex: 1, minWidth: 220 }}>
-            <span className="field-label">
-              Ou importar direto do Gist privado antigo (Personal Access Token com escopo gist)
-            </span>
-            <input
-              type="password"
-              className="input"
-              value={legacyGistToken}
-              onChange={(e) => setLegacyGistToken(e.target.value)}
-              placeholder="ghp_... ou github_pat_..."
-              autoComplete="off"
-            />
-          </label>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={legacyImporting || !legacyGistToken.trim()}
-          >
-            <Cloud size={15} />
-            <span>{legacyImporting ? 'Importando...' : 'Importar do Gist Antigo'}</span>
-          </button>
-        </form>
       </section>
 
       {/* 6. NOTIFICAÇÕES LOCAIS (PC E CELULAR PWA) */}

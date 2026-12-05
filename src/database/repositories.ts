@@ -63,18 +63,10 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     db.get('financeStore', 'state'),
   ]);
 
-  const storedPinCfg = (prefRow?.value as Partial<UserPreferences> | undefined)?.pinConfig;
-  const hasStoredAuth = Boolean(storedPinCfg?.hash || storedPinCfg?.biometricCredentialId);
-
   const mergedPrefs: UserPreferences = {
     ...DEFAULT_USER_PREFERENCES,
     ...((prefRow?.value as Partial<UserPreferences>) || {}),
-    pinConfig: hasStoredAuth
-      ? {
-          ...DEFAULT_USER_PREFERENCES.pinConfig,
-          ...(storedPinCfg || {}),
-        }
-      : { ...DEFAULT_USER_PREFERENCES.pinConfig },
+    pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
   };
 
   const mergedNotif: NotificationSettings = {

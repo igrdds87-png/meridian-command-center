@@ -19,7 +19,34 @@ const GEMINI_TTS_ENDPOINT =
 
 let sharedAudioEl: HTMLAudioElement | null = null;
 let activeAudioUrl: string | null = null;
+let silentUnlockUrl: string | null = null;
 let speechCancelToken = 0;
+
+function getSilentWavUrl(): string {
+  if (silentUnlockUrl) return silentUnlockUrl;
+  // 0.05s de silêncio PCM 16-bit 8kHz mono (400 samples = 800 bytes)
+  const samples = new Uint8Array(800);
+  const header = new ArrayBuffer(44);
+  const v = new DataView(header);
+  const ws = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i += 1) v.setUint8(o + i, s.charCodeAt(i));
+  };
+  ws(0, 'RIFF');
+  v.setUint32(4, 36 + samples.byteLength, true);
+  ws(8, 'WAVE');
+  ws(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 16000, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  ws(36, 'data');
+  v.setUint32(40, samples.byteLength, true);
+  silentUnlockUrl = URL.createObjectURL(new Blob([header, samples], { type: 'audio/wav' }));
+  return silentUnlockUrl;
+}
 
 export function getSavedNeuralVoiceMode(): MeridianVoiceMode {
   try {
@@ -50,6 +77,13 @@ export function unlockMeridianAudio(): void {
       sharedAudioEl = new Audio();
       sharedAudioEl.preload = 'auto';
     }
+    // Reproduz um WAV silencioso de 50ms dentro do gesto síncrono do usuário para liberar
+    // definitivamente o HTMLAudioElement no Desktop Chrome e no Android Chrome
+    sharedAudioEl.muted = false;
+    sharedAudioEl.volume = 1;
+    sharedAudioEl.src = getSilentWavUrl();
+    void sharedAudioEl.play().catch(() => {});
+
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

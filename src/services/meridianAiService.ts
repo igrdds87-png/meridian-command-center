@@ -14,7 +14,12 @@ import {
   getExpensesForMonth,
   getIncomeForMonth,
 } from '../modules/finance/financeEngine';
-import { getTodayStr, isDateOverdue } from '../utils/dates';
+import {
+  formatWeeklyRecurrenceLabel,
+  getNextWeeklyOccurrenceDate,
+  getTodayStr,
+  isDateOverdue,
+} from '../utils/dates';
 import { buildMeridianContext } from './meridianContextBuilder';
 
 export function sanitizeGeminiApiKey(raw: string): string {
@@ -79,15 +84,26 @@ const FUNCTION_DECLARATIONS = [
   },
   {
     name: 'criar_lembrete',
-    description: 'Cria um novo lembrete na Meridian.',
+    description:
+      'Cria um novo lembrete na Meridian, com suporte a repetição semanal contínua em múltiplos dias da semana (ex.: toda quarta e domingo).',
     parameters: {
       type: 'OBJECT',
       properties: {
-        titulo: { type: 'STRING', description: 'Título do lembrete' },
-        data: { type: 'STRING', description: 'Data no formato YYYY-MM-DD (opcional)' },
+        titulo: { type: 'STRING', description: 'Título limpo do lembrete (ex.: Lavar o rosto)' },
+        data: { type: 'STRING', description: 'Data no formato YYYY-MM-DD (opcional se recorrente semanal)' },
         hora: { type: 'STRING', description: 'Hora no formato HH:mm (opcional)' },
         prioridade: { type: 'STRING', enum: ['Baixa', 'Normal', 'Alta'] },
         descricao: { type: 'STRING', description: 'Detalhes adicionais (opcional)' },
+        diasSemanaRecorrentes: {
+          type: 'ARRAY',
+          items: { type: 'INTEGER' },
+          description:
+            'Lista de dias da semana para repetição contínua: 0=Domingo, 1=Segunda, 2=Terça, 3=Quarta, 4=Quinta, 5=Sexta, 6=Sábado (ex.: [0, 3] para domingo e quarta)',
+        },
+        recorrenteContinuo: {
+          type: 'BOOLEAN',
+          description: 'true quando o lembrete se repete continuamente sem data de término',
+        },
       },
       required: ['titulo'],
     },
@@ -235,24 +251,50 @@ async function executeFunctionCall(
 
   if (name === 'criar_lembrete') {
     const nowTs = Date.now();
+    const rawDays = Array.isArray(args.diasSemanaRecorrentes)
+      ? Array.from(
+          new Set(
+            args.diasSemanaRecorrentes
+              .map((d) => Math.trunc(Number(d)))
+              .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+          )
+        )
+      : [];
+    const isWeeklyRecurring = rawDays.length > 0;
+    const computedDate = isWeeklyRecurring
+      ? getNextWeeklyOccurrenceDate(rawDays, getTodayStr(), false)
+      : typeof args.data === 'string'
+        ? args.data
+        : '';
+
     const newRem: Reminder = {
       id: `rem-ai-${nowTs}`,
       title: String(args.titulo || 'Lembrete').trim(),
       description: String(args.descricao || '').trim(),
-      date: typeof args.data === 'string' ? args.data : '',
+      date: computedDate,
       time: typeof args.hora === 'string' ? args.hora : '',
       priority:
         args.prioridade === 'Alta' || args.prioridade === 'Baixa' ? args.prioridade : 'Normal',
       listId: snapshot.reminderLists[0]?.id || 'list-geral',
-      recurrence: 'Nenhuma',
+      recurrence: isWeeklyRecurring ? 'Semanal' : 'Nenhuma',
+      ...(isWeeklyRecurring
+        ? {
+            recurrenceConfig: { frequency: 'weekly' as const, weekdays: rawDays },
+            diasSemanaRecorrentes: rawDays,
+            recorrenteContinuo: Boolean(args.recorrenteContinuo ?? true),
+          }
+        : {}),
       completed: false,
       completedAt: null,
       createdAt: nowTs,
       updatedAt: nowTs,
     };
     await saveReminder(newRem);
+    const recLabel = formatWeeklyRecurrenceLabel(rawDays);
     return {
-      summary: `Lembrete "${newRem.title}" criado${newRem.date ? ` para ${newRem.date}` : ''}.`,
+      summary: isWeeklyRecurring
+        ? `Lembrete recorrente "${newRem.title}" criado (${recLabel}${newRem.time ? ` às ${newRem.time}` : ''}). Próxima ocorrência em ${computedDate}.`
+        : `Lembrete "${newRem.title}" criado${newRem.date ? ` para ${newRem.date}` : ''}.`,
       undo: async () => {
         await deleteReminder(newRem.id);
       },

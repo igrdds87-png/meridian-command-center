@@ -1,7 +1,6 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './AppContext';
 import { MeridianIntroSplash } from '../components/MeridianIntroSplash';
-import { PinLockOverlay } from '../components/PinLockOverlay';
 import { AppShell } from '../layouts/AppShell';
 import { AgendaPage } from '../modules/agenda/AgendaPage';
 import { DashboardPage } from '../modules/dashboard/DashboardPage';
@@ -11,8 +10,8 @@ import { RemindersPage } from '../modules/reminders/RemindersPage';
 import { SettingsPage } from '../modules/settings/SettingsPage';
 
 function AppRoutes() {
-  const { ready, isLocked, introEnabled, introActive, introRunId, finishIntro } = useApp();
-  const showIntro = introActive && !isLocked;
+  const { ready, introEnabled, introActive, introRunId, finishIntro } = useApp();
+  const showIntro = introActive;
 
   return (
     <>
@@ -35,20 +34,17 @@ function AppRoutes() {
           Carregando Meridian...
         </div>
       ) : (
-        <>
-          <PinLockOverlay />
-          <AppShell>
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/financeiro" element={<FinancePage />} />
-              <Route path="/faculdade" element={<FacultyPage />} />
-              <Route path="/lembretes" element={<RemindersPage />} />
-              <Route path="/agenda" element={<AgendaPage />} />
-              <Route path="/configuracoes" element={<SettingsPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </AppShell>
-        </>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/financeiro" element={<FinancePage />} />
+            <Route path="/faculdade" element={<FacultyPage />} />
+            <Route path="/lembretes" element={<RemindersPage />} />
+            <Route path="/agenda" element={<AgendaPage />} />
+            <Route path="/configuracoes" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </AppShell>
       )}
     </>
   );

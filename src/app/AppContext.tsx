@@ -125,7 +125,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const pref = readStoredThemePref();
     return pref === 'system' ? resolveSystemTheme() : pref;
   });
-  const [isLocked, setIsLocked] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
   const [overdueBannerDismissed, setOverdueBannerDismissed] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [quickCreateReq, setQuickCreateReq] = useState<QuickCreateRequest | null>(null);
@@ -136,7 +136,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [cloudError, setCloudError] = useState('');
   const [introEnabled, setIntroEnabledState] = useState<boolean>(() => readStoredIntroEnabled());
-  const [introActive, setIntroActive] = useState<boolean>(false);
+  const [introActive, setIntroActive] = useState<boolean>(() => readStoredIntroEnabled());
   const [introRunId, setIntroRunId] = useState(1);
 
   const setIntroEnabled = useCallback((val: boolean) => {
@@ -250,45 +250,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (!initialLockCheckedRef.current) {
         initialLockCheckedRef.current = true;
-
-        const pinCfg = snapshot.userPreferences.pinConfig;
-        const hasAuth = Boolean(
-          pinCfg.enabled && (pinCfg.hash || (pinCfg.biometricEnabled && pinCfg.biometricCredentialId))
-        );
-        if (hasAuth) {
-          const timeoutMin =
-            typeof pinCfg.inactivityMinutes === 'number' ? pinCfg.inactivityMinutes : 10;
-          const lastUnlockedAt = Number(localStorage.getItem(LAST_UNLOCKED_FLAG) || '0');
-          const lastActivityAt = Number(localStorage.getItem(LAST_ACTIVE_FLAG) || '0');
-          const refTime = Math.max(lastUnlockedAt, lastActivityAt);
-          const elapsedMin = refTime > 0 ? (Date.now() - refTime) / 60000 : Infinity;
-
-          if (lastUnlockedAt > 0 && timeoutMin > 0 && elapsedMin < timeoutMin) {
-            // Sessão ainda válida (< 10 min de inatividade): libera acesso direto sem repetir PIN nem vídeo
-            lastActivityRef.current = Date.now();
-            try {
-              localStorage.setItem(LAST_ACTIVE_FLAG, String(Date.now()));
-            } catch {
-              // ignora
-            }
-            setIsLocked(false);
-            setIntroActive(false);
-          } else {
-            // Primeira abertura da sessão ou inatividade >= 10 min: exige PIN/Biometria antes do vídeo
-            try {
-              localStorage.removeItem(LAST_UNLOCKED_FLAG);
-            } catch {
-              // ignora
-            }
-            setIsLocked(true);
-            setIntroActive(false);
-          }
-        } else {
-          setIsLocked(false);
-          if (readStoredIntroEnabled()) {
-            setIntroActive(true);
-          }
+        // Limpa estados residuais de bloqueio/PIN/biometria e libera acesso direto após a abertura
+        try {
+          localStorage.removeItem(LAST_UNLOCKED_FLAG);
+          localStorage.removeItem(LAST_ACTIVE_FLAG);
+        } catch {
+          // ignora
         }
+        setIsLocked(false);
       } else if (!opts?.skipCloudPush) {
         scheduleCloudPush();
       }

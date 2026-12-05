@@ -36,6 +36,8 @@ export interface Reminder {
   listId: string;
   recurrence: RecurrenceRule;
   recurrenceConfig?: RecurrenceConfig;
+  diasSemanaRecorrentes?: number[];
+  recorrenteContinuo?: boolean;
   completed: boolean;
   completedAt: string | null;
   createdAt: number;

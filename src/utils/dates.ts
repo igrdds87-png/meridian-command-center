@@ -288,3 +288,68 @@ export function computeNextRecurrenceDate(
 
   return null;
 }
+
+
+const WEEKDAY_NAMES_PT: Record<number, string> = {
+  0: 'Domingo',
+  1: 'Segunda',
+  2: 'Terça',
+  3: 'Quarta',
+  4: 'Quinta',
+  5: 'Sexta',
+  6: 'Sábado',
+};
+
+/**
+ * Formata dias da semana recorrentes (0=Dom..6=Sáb) em rótulo legível, ex.: "Toda Quarta e Domingo".
+ */
+export function formatWeeklyRecurrenceLabel(days?: number[]): string {
+  if (!Array.isArray(days) || days.length === 0) return '';
+  const unique = Array.from(
+    new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+  );
+  if (unique.length === 0) return '';
+  if (unique.length === 7) return 'Todos os dias';
+  // Ordena segunda..sábado..domingo para leitura natural (ou ordem crescente)
+  const sorted = [...unique].sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b));
+  const names = sorted.map((d) => WEEKDAY_NAMES_PT[d]);
+  if (names.length === 1) {
+    const d = sorted[0];
+    return d === 0 || d === 6 ? `Todo ${names[0]}` : `Toda ${names[0]}`;
+  }
+  const last = names.pop();
+  const prefix = sorted[0] === 0 || sorted[0] === 6 ? 'Todo' : 'Toda';
+  return `${prefix} ${names.join(', ')} e ${last}`;
+}
+
+/**
+ * Calcula a próxima data YYYY-MM-DD correspondente a um dos dias da semana (0=Dom..6=Sáb).
+ * Se `strictlyAfter` for true, começa a buscar a partir do dia seguinte.
+ */
+export function getNextWeeklyOccurrenceDate(
+  days: number[],
+  fromDateStr?: string,
+  strictlyAfter = false
+): string {
+  const valid = new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6));
+  if (valid.size === 0) return fromDateStr || getTodayStr();
+
+  const base = fromDateStr && isValidDateStr(fromDateStr)
+    ? new Date(`${fromDateStr}T12:00:00`)
+    : new Date();
+  if (strictlyAfter) {
+    base.setDate(base.getDate() + 1);
+  }
+
+  for (let i = 0; i < 8; i += 1) {
+    const candidate = new Date(base);
+    candidate.setDate(base.getDate() + i);
+    if (valid.has(candidate.getDay())) {
+      const y = candidate.getFullYear();
+      const m = String(candidate.getMonth() + 1).padStart(2, '0');
+      const d = String(candidate.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  }
+  return getTodayStr();
+}

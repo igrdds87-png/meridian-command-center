@@ -8,7 +8,7 @@ import {
   getExpensesForMonth,
   getIncomeForMonth,
 } from '../modules/finance/financeEngine';
-import { getTodayStr, isDateOverdue } from '../utils/dates';
+import { formatWeeklyRecurrenceLabel, getTodayStr, isDateOverdue } from '../utils/dates';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -128,6 +128,9 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
     prioridade: r.priority,
     concluido: r.completed,
     atrasado: !r.completed && Boolean(r.date && isDateOverdue(r.date, r.time)),
+    recorrenteContinuo: Boolean(r.recorrenteContinuo),
+    diasSemanaRecorrentes: r.diasSemanaRecorrentes || [],
+    recorrenciaTexto: formatWeeklyRecurrenceLabel(r.diasSemanaRecorrentes) || r.recurrence,
   }));
 
   // 4. Faculdade + PDF Acadêmico

@@ -3502,3 +3502,50 @@
     padding: 10px 4px;
   }
 }
+
+
+/* Refinamento simétrico do topo mobile em 2 linhas limpas (360px a 430px) */
+@media (max-width: 640px) {
+  .meridian-header {
+    padding-top: 8px !important;
+    padding-bottom: 6px !important;
+  }
+
+  .meridian-header-top {
+    display: grid !important;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    row-gap: 8px;
+    column-gap: 8px;
+  }
+
+  .meridian-header-center {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-self: center;
+    padding: 0;
+  }
+
+  .meridian-header-left {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .meridian-header-right {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    gap: 8px !important;
+  }
+
+  .cockpit-meta-strip {
+    margin-top: 6px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .silent-module-bar {
+    padding: 6px 8px 10px !important;
+  }
+}
