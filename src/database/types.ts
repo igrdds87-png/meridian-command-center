@@ -155,19 +155,12 @@ export interface PinConfig {
   biometricCredentialId?: string;
 }
 
-export interface EnvironmentWebhook {
-  id: string;
-  name: string;
-  url: string;
-}
-
 export interface UserPreferences {
   assistantUrl: string;
   academicPortalUrl: string;
   privacyModeDefault: boolean;
   pinConfig: PinConfig;
   geminiApiKey?: string;
-  environmentWebhooks?: EnvironmentWebhook[];
 }
 
 export interface NotificationSettings {

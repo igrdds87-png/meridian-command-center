@@ -284,28 +284,12 @@ function sanitizePreferences(raw: unknown): UserPreferences {
   const assistantRaw = asCleanStr(p.assistantUrl, 500);
   const portalRaw = asCleanStr(p.academicPortalUrl, 500);
   const geminiKeyRaw = asCleanStr(p.geminiApiKey, 200);
-  const rawWebhooks = Array.isArray(p.environmentWebhooks) ? p.environmentWebhooks : [];
-  const environmentWebhooks = rawWebhooks
-    .map((item, idx) => {
-      if (!item || typeof item !== 'object') return null;
-      const w = item as Record<string, unknown>;
-      const name = asCleanStr(w.name, 120);
-      const url = asCleanStr(w.url, 1000);
-      if (!name || !isSafeHttpsUrl(url)) return null;
-      return {
-        id: asCleanStr(w.id, 120) || `wh-${idx + 1}`,
-        name,
-        url,
-      };
-    })
-    .filter((x): x is { id: string; name: string; url: string } => x !== null);
   // Por segurança, o hash do PIN não é importado silenciosamente sobre outro dispositivo
   return {
     assistantUrl: isSafeHttpsUrl(assistantRaw) ? assistantRaw : '',
     academicPortalUrl: isSafeHttpsUrl(portalRaw) ? portalRaw : '',
     privacyModeDefault: Boolean(p.privacyModeDefault),
     geminiApiKey: geminiKeyRaw,
-    environmentWebhooks,
     pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
   };
 }
@@ -723,11 +707,6 @@ export async function applyImportedBackup(
       payload.data.userPreferences.geminiApiKey.trim().length > 0
         ? payload.data.userPreferences.geminiApiKey.trim()
         : currentPrefs.geminiApiKey || '',
-    environmentWebhooks:
-      Array.isArray(payload.data.userPreferences.environmentWebhooks) &&
-      (mode === 'replace' || payload.data.userPreferences.environmentWebhooks.length > 0)
-        ? payload.data.userPreferences.environmentWebhooks
-        : currentPrefs.environmentWebhooks || [],
     pinConfig: currentPrefs.pinConfig,
   };
   await tx.objectStore('userPreferences').put({ key: 'preferences', value: nextPrefs });

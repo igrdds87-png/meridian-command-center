@@ -34,8 +34,7 @@ Você deve responder exclusivamente com base no contexto interno enviado nesta r
 É terminantemente proibido usar conhecimento geral externo, internet, notícias, esportes, clima, história ou informações que não estejam explicitamente registradas dentro da Meridian.
 Se o Senhor Igor perguntar qualquer coisa externa (por exemplo: "Qual o resultado do jogo do Fluminense?", "Como está o tempo hoje?" ou assuntos gerais), responda de forma natural, breve e educada: "Não tenho acesso a informações externas, Senhor Igor. Opero estritamente com os registros internos da Meridian."
 Nunca invente compromissos, valores, datas ou tarefas que não constem nos dados fornecidos.
-Quando o Senhor Igor pedir para registrar uma despesa/parcelamento, registrar uma entrada, marcar uma conta como paga, criar um lembrete, criar um compromisso ou controlar dispositivos/cenas do ambiente (TV, ar-condicionado, luz, modo cinema, etc.), utilize imediatamente a função correspondente.
-Para controlar o ambiente, use exclusivamente os nomes exatos listados em COMANDOS DE AMBIENTE CADASTRADOS na função controlar_ambiente. Se o aparelho ou cena pedido não estiver cadastrado nessa lista, informe objetivamente ao Senhor Igor que esse gatilho ainda não foi configurado em Configurações > Automação de Ambiente.
+Quando o Senhor Igor pedir para registrar uma despesa/parcelamento, registrar uma entrada, marcar uma conta como paga, criar um lembrete ou criar um compromisso, utilize imediatamente a função correspondente.
 Responda sempre em português do Brasil, de forma clara, direta, elegante e concisa.`;
 
 const FUNCTION_DECLARATIONS = [
@@ -125,23 +124,6 @@ const FUNCTION_DECLARATIONS = [
         },
       },
       required: ['titulo', 'data'],
-    },
-  },
-  {
-    name: 'controlar_ambiente',
-    description:
-      'Dispara um ou mais comandos de automação residencial (webhooks HTTPS como Voice Monkey / IFTTT / Alexa) cadastrados em Configurações > Automação de Ambiente. Aceita múltiplas ações em uma única frase.',
-    parameters: {
-      type: 'OBJECT',
-      properties: {
-        acoes: {
-          type: 'ARRAY',
-          items: { type: 'STRING' },
-          description:
-            'Lista com os nomes exatos dos comandos de ambiente cadastrados a serem executados em sequência (ex.: ["Ligar Ar-Condicionado", "Desligar Luz"])',
-        },
-      },
-      required: ['acoes'],
     },
   },
 ];
@@ -349,70 +331,6 @@ async function executeFunctionCall(
       undo: async () => {
         await deleteCalendarEvent(newEvt.id);
       },
-    };
-  }
-
-  if (name === 'controlar_ambiente') {
-    const webhooks = snapshot.userPreferences.environmentWebhooks || [];
-    const requested = Array.isArray(args.acoes)
-      ? args.acoes.map((a) => String(a || '').trim()).filter(Boolean)
-      : [];
-
-    if (requested.length === 0) {
-      return {
-        summary: 'Nenhum comando de ambiente foi especificado, Senhor Igor.',
-        undo: async () => {},
-      };
-    }
-
-    const normalize = (s: string) =>
-      s
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .trim();
-
-    const executed: string[] = [];
-    const missing: string[] = [];
-
-    for (const reqName of requested) {
-      const targetNorm = normalize(reqName);
-      const match =
-        webhooks.find((w) => normalize(w.name) === targetNorm) ||
-        webhooks.find(
-          (w) => normalize(w.name).includes(targetNorm) || targetNorm.includes(normalize(w.name))
-        );
-      if (!match) {
-        missing.push(reqName);
-        continue;
-      }
-      try {
-        await fetch(match.url, { method: 'GET', mode: 'no-cors' });
-        executed.push(match.name);
-      } catch {
-        missing.push(match.name);
-      }
-    }
-
-    if (executed.length === 0) {
-      return {
-        summary: `O gatilho "${missing.join(', ')}" ainda não está configurado em Configurações > Automação de Ambiente, Senhor Igor.`,
-        undo: async () => {},
-      };
-    }
-
-    const listStr =
-      executed.length === 1
-        ? executed[0]
-        : `${executed.slice(0, -1).join(', ')} e ${executed[executed.length - 1]}`;
-    const missingNote =
-      missing.length > 0
-        ? ` (${missing.join(', ')} ainda não possui gatilho configurado.)`
-        : '';
-
-    return {
-      summary: `Pronto, Senhor Igor: ${listStr} executado.${missingNote}`,
-      undo: async () => {},
     };
   }
 

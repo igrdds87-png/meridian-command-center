@@ -174,9 +174,6 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
     ``,
     `=== FACULDADE ===`,
     JSON.stringify(faculdade),
-    ``,
-    `=== COMANDOS DE AMBIENTE CADASTRADOS (AUTOMAÇÃO / WEBHOOKS) ===`,
-    JSON.stringify((snapshot.userPreferences.environmentWebhooks || []).map((w) => w.name)),
   ];
 
   if (snapshot.officialCalendarPdf) {

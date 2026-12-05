@@ -1,5 +1,4 @@
 import { sanitizeGeminiApiKey, testGeminiApiKey } from '../../services/meridianAiService';
-import { isSafeHttpsUrl } from '../../services/urlValidation';
 import {
   getSavedNeuralVoiceMode,
   saveNeuralVoiceMode,
@@ -49,7 +48,7 @@ import {
   saveNotificationSettings,
   saveUserPreferences,
 } from '../../database/repositories';
-import type { AppLink, EnvironmentWebhook } from '../../database/types';
+import type { AppLink } from '../../database/types';
 import {
   isPlatformBiometricAvailable,
   registerDeviceBiometric,
@@ -106,76 +105,6 @@ export function SettingsPage() {
   );
   const [previewingVoice, setPreviewingVoice] = useState(false);
   const [voicePreviewNotice, setVoicePreviewNotice] = useState('');
-
-  // Automação de Ambiente (Webhooks HTTPS / Alexa / Voice Monkey / IFTTT)
-  const [whName, setWhName] = useState('');
-  const [whUrl, setWhUrl] = useState('');
-  const [editingWhId, setEditingWhId] = useState<string | null>(null);
-  const [testingWhId, setTestingWhId] = useState<string | null>(null);
-
-  const environmentWebhooks = data.userPreferences.environmentWebhooks || [];
-
-  const handleSaveWebhook = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = whName.trim();
-    const cleanUrl = whUrl.trim();
-    if (!cleanName || !cleanUrl) {
-      showToast('Preencha o nome do comando e a URL HTTPS do webhook.', 'warning');
-      return;
-    }
-    if (!isSafeHttpsUrl(cleanUrl)) {
-      showToast('A URL do webhook precisa começar com https://', 'danger');
-      return;
-    }
-
-    const nextList: EnvironmentWebhook[] = editingWhId
-      ? environmentWebhooks.map((w) =>
-          w.id === editingWhId ? { ...w, name: cleanName, url: cleanUrl } : w
-        )
-      : [...environmentWebhooks, { id: `wh-${Date.now()}`, name: cleanName, url: cleanUrl }];
-
-    await saveUserPreferences({
-      ...data.userPreferences,
-      environmentWebhooks: nextList,
-    });
-    await refreshData();
-    setWhName('');
-    setWhUrl('');
-    setEditingWhId(null);
-    showToast(
-      editingWhId
-        ? 'Comando de ambiente atualizado e sincronizado.'
-        : 'Comando de ambiente salvo e sincronizado na nuvem.',
-      'success'
-    );
-  };
-
-  const handleDeleteWebhook = async (id: string) => {
-    const nextList = environmentWebhooks.filter((w) => w.id !== id);
-    await saveUserPreferences({
-      ...data.userPreferences,
-      environmentWebhooks: nextList,
-    });
-    await refreshData();
-    if (editingWhId === id) {
-      setEditingWhId(null);
-      setWhName('');
-      setWhUrl('');
-    }
-    showToast('Comando de ambiente removido.', 'info');
-  };
-
-  const handleTestWebhook = async (wh: EnvironmentWebhook) => {
-    setTestingWhId(wh.id);
-    try {
-      await fetch(wh.url, { method: 'GET', mode: 'no-cors' });
-      showToast(`Gatilho "${wh.name}" disparado.`, 'success');
-    } catch {
-      showToast(`Não foi possível disparar "${wh.name}". Verifique a URL.`, 'danger');
-    } finally {
-      setTestingWhId(null);
-    }
-  };
 
   const handleSaveGeminiKey = async () => {
     const clean = sanitizeGeminiApiKey(geminiApiKey);
@@ -884,133 +813,6 @@ export function SettingsPage() {
         {voicePreviewNotice && (
           <div style={{ marginTop: 8, fontSize: '0.76rem', color: '#ef4444' }}>
             {voicePreviewNotice}
-          </div>
-        )}
-      </section>
-
-      {/* AUTOMAÇÃO DE AMBIENTE (WEBHOOKS / ALEXA / VOICE MONKEY / IFTTT — CUSTO R$ 0,00) */}
-      <section className="card" style={{ padding: 20 }}>
-        <div style={{ marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600 }}>
-            Automação de Ambiente (Webhooks / Alexa)
-          </h2>
-          <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Cadastre webhooks HTTPS (ex.: Voice Monkey, IFTTT) para a Inteligência Meridian controlar
-            TV, ar-condicionado, luzes e cenas por voz ou texto. Sincronizado na nuvem criptografada.
-          </p>
-        </div>
-
-        <form
-          onSubmit={(e) => void handleSaveWebhook(e)}
-          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}
-        >
-          <input
-            type="text"
-            className="input"
-            value={whName}
-            onChange={(e) => setWhName(e.target.value)}
-            placeholder="Nome (ex.: Ligar Ar-Condicionado, Modo Cinema)"
-            style={{ flex: '1 1 200px' }}
-          />
-          <input
-            type="url"
-            className="input"
-            value={whUrl}
-            onChange={(e) => setWhUrl(e.target.value)}
-            placeholder="URL do Webhook (https://...)"
-            style={{ flex: '2 1 260px' }}
-          />
-          <button type="submit" className="btn btn-primary">
-            <Plus size={14} />
-            <span>{editingWhId ? 'Salvar' : 'Adicionar'}</span>
-          </button>
-          {editingWhId && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                setEditingWhId(null);
-                setWhName('');
-                setWhUrl('');
-              }}
-            >
-              Cancelar
-            </button>
-          )}
-        </form>
-
-        {environmentWebhooks.length === 0 ? (
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            Nenhum comando de ambiente cadastrado ainda.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {environmentWebhooks.map((wh) => (
-              <div
-                key={wh.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  padding: '10px 12px',
-                  borderRadius: 12,
-                  border: '1px solid var(--border-subtle)',
-                  backgroundColor: 'var(--surface-subtle)',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div style={{ minWidth: 0, flex: '1 1 180px' }}>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>{wh.name}</div>
-                  <div
-                    style={{
-                      fontSize: '0.73rem',
-                      color: 'var(--text-muted)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {wh.url}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ minHeight: 32, padding: '0 10px', fontSize: '0.76rem' }}
-                    disabled={testingWhId === wh.id}
-                    onClick={() => void handleTestWebhook(wh)}
-                  >
-                    <Play size={12} />
-                    <span>{testingWhId === wh.id ? 'Disparando...' : 'Testar'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 32, height: 32 }}
-                    title="Editar comando"
-                    onClick={() => {
-                      setEditingWhId(wh.id);
-                      setWhName(wh.name);
-                      setWhUrl(wh.url);
-                    }}
-                  >
-                    <Edit3 size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 32, height: 32, color: '#ef4444' }}
-                    title="Remover comando"
-                    onClick={() => void handleDeleteWebhook(wh.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
           </div>
         )}
       </section>
