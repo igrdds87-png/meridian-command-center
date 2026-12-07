@@ -463,6 +463,7 @@ export function validateAndSanitizeBackup(rawInput: unknown): MeridianBackupPayl
         data.officialCalendarPdf === undefined
           ? undefined
           : sanitizeSerializedPdf(data.officialCalendarPdf),
+      trips: Array.isArray(data.trips) ? (data.trips as MeridianBackupPayload['data']['trips']) : undefined,
     },
   };
 }
@@ -501,6 +502,7 @@ export async function buildBackupPayload(): Promise<MeridianBackupPayload> {
       notificationSettings: snapshot.notificationSettings,
       finance: snapshot.finance,
       officialCalendarPdf: serializedPdf,
+      trips: snapshot.trips,
     },
   };
 }
@@ -611,6 +613,7 @@ export async function applyImportedBackup(
       'userPreferences',
       'notificationSettings',
       'financeStore',
+      'viagens',
     ],
     'readwrite'
   );
@@ -641,6 +644,17 @@ export async function applyImportedBackup(
   }
   for (const link of payload.data.appLinks) {
     await tx.objectStore('appLinks').put(link);
+  }
+
+  if (Array.isArray(payload.data.trips)) {
+    if (mode === 'replace') {
+      await tx.objectStore('viagens').clear();
+    }
+    for (const trip of payload.data.trips) {
+      if (trip && typeof trip.id === 'string' && trip.id) {
+        await tx.objectStore('viagens').put(trip);
+      }
+    }
   }
 
   // Restaura ou remove o PDF do Calendário Acadêmico sincronizado na nuvem

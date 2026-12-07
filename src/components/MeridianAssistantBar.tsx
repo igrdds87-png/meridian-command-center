@@ -49,6 +49,7 @@ export function MeridianAssistantBar() {
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
   const [thinking, setThinking] = useState(false);
+  const [syncingVoice, setSyncingVoice] = useState(false);
   const [mutedSpeech, setMutedSpeech] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [errorText, setErrorText] = useState('');
@@ -60,19 +61,6 @@ export function MeridianAssistantBar() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const undoTimerRef = useRef<number | null>(null);
-
-  const speakPtBr = useCallback(
-    (text: string) => {
-      if (mutedSpeech) return;
-      setVoiceNotice('');
-      void speakMeridianNeural(text, data.userPreferences.geminiApiKey || '').then((res) => {
-        if (res.fallbackReason) {
-          setVoiceNotice(res.fallbackReason);
-        }
-      });
-    },
-    [data.userPreferences.geminiApiKey, mutedSpeech]
-  );
 
   const stopListening = useCallback(() => {
     try {
@@ -103,9 +91,28 @@ export function MeridianAssistantBar() {
       try {
         const apiKey = data.userPreferences.geminiApiKey || '';
         const res = await askMeridianAssistant(clean, apiKey);
-        setReplyText(res.reply);
         setInput('');
-        speakPtBr(res.reply);
+
+        const revealTextAndAction = () => {
+          setSyncingVoice(false);
+          setReplyText(res.reply);
+        };
+
+        if (mutedSpeech) {
+          revealTextAndAction();
+        } else {
+          // Retém a exibição visual do texto até o exato instante em que a voz neural inicia (onAudioStart)
+          setSyncingVoice(true);
+          setVoiceNotice('');
+          void speakMeridianNeural(res.reply, apiKey, {
+            onAudioStart: revealTextAndAction,
+          }).then((voiceRes) => {
+            revealTextAndAction();
+            if (voiceRes.fallbackReason) {
+              setVoiceNotice(voiceRes.fallbackReason);
+            }
+          });
+        }
 
         if (res.actionSummary && res.undo) {
           await refreshData();
@@ -115,6 +122,7 @@ export function MeridianAssistantBar() {
           }, 10_000);
         }
       } catch (err) {
+        setSyncingVoice(false);
         setErrorText(
           err instanceof Error ? err.message : 'Não foi possível consultar a Inteligência Meridian.'
         );
@@ -122,7 +130,7 @@ export function MeridianAssistantBar() {
         setThinking(false);
       }
     },
-    [data.userPreferences.geminiApiKey, refreshData, speakPtBr, stopListening, thinking]
+    [data.userPreferences.geminiApiKey, mutedSpeech, refreshData, stopListening, thinking]
   );
 
   const startListening = useCallback(() => {
@@ -309,12 +317,18 @@ export function MeridianAssistantBar() {
           <button
             type="submit"
             className="meridian-ai-send-btn"
-            disabled={thinking || !input.trim()}
+            disabled={thinking || syncingVoice || !input.trim()}
             aria-label="Enviar"
           >
-            {thinking ? <Loader2 size={15} className="spin-icon" /> : <Send size={14} />}
+            {thinking || syncingVoice ? <Loader2 size={15} className="spin-icon" /> : <Send size={14} />}
           </button>
         </form>
+
+        {(thinking || syncingVoice) && !replyText && (
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', padding: '2px 4px' }}>
+            {syncingVoice ? 'Sincronizando voz neural...' : 'Consultando registros internos...'}
+          </div>
+        )}
 
         {errorText && (
           <div className="meridian-ai-error">

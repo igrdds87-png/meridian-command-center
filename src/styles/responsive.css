@@ -3549,3 +3549,139 @@
     padding: 6px 8px 10px !important;
   }
 }
+
+
+/* ==========================================================================
+   NOVA ABA VIAGEM + GRADE DE 5 MÓDULOS RESPONSIVA (360px a 430px)
+   ========================================================================== */
+.travel-days-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.travel-block-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-subtle);
+  transition: opacity 180ms ease, border-color 180ms ease;
+}
+
+.travel-block-card.completed {
+  opacity: 0.62;
+}
+
+.travel-block-card.completed .travel-block-title {
+  text-decoration: line-through;
+}
+
+.travel-check-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.travel-check-btn.checked {
+  background-color: var(--accent-bronze);
+  border-color: var(--accent-bronze);
+}
+
+.travel-time-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent-bronze);
+  background-color: color-mix(in srgb, var(--accent-bronze) 12%, transparent);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.travel-cost-badge {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.travel-block-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.travel-block-notes {
+  margin: 6px 0 0;
+  font-size: 0.81rem;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.travel-address-row {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.travel-address-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.travel-ext-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(179, 146, 93, 0.35);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.73rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.travel-ext-pill:hover {
+  border-color: var(--accent-bronze);
+  background-color: color-mix(in srgb, var(--accent-bronze) 10%, var(--bg-surface));
+}
+
+.travel-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Grade de 5 módulos no celular (360px a 430px) sem estouro horizontal */
+@media (max-width: 640px) {
+  .silent-module-list {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 2px !important;
+  }
+
+  .silent-module-btn {
+    font-size: 0.64rem !important;
+    padding: 4px 1px !important;
+  }
+}

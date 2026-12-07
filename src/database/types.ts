@@ -208,6 +208,35 @@ export interface FinanceData {
   statuses: FinanceStatusMap;
 }
 
+export interface TripActivity {
+  id: string;
+  timeRange: string;
+  title: string;
+  address: string;
+  estimatedCost: string;
+  notes: string;
+  completed: boolean;
+  order: number;
+}
+
+export interface TripDay {
+  id: string;
+  dayNumber: number;
+  title: string;
+  date: string;
+  subtitle: string;
+  activities: TripActivity[];
+}
+
+export interface Trip {
+  id: string;
+  title: string;
+  dateRange: string;
+  quickNotes: string;
+  days: TripDay[];
+  updatedAt: number;
+}
+
 export interface MeridianBackupPayload {
   app: 'MERIDIAN_COMMAND_CENTER';
   version: 1;
@@ -223,5 +252,6 @@ export interface MeridianBackupPayload {
     notificationSettings: NotificationSettings;
     finance: FinanceData;
     officialCalendarPdf?: SerializedPdfDocument | null;
+    trips?: Trip[];
   };
 }

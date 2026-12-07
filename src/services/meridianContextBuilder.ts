@@ -174,6 +174,9 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
     ``,
     `=== FACULDADE ===`,
     JSON.stringify(faculdade),
+    ``,
+    `=== VIAGEM / ROTEIRO ATIVO ===`,
+    JSON.stringify(snapshot.trips || []),
   ];
 
   if (snapshot.officialCalendarPdf) {

@@ -500,6 +500,7 @@ export function mergeMeridianPayloads(
       },
       finance: mergedFinance,
       officialCalendarPdf: mergedPdf,
+      trips: mergeById(older.data.trips || [], newer.data.trips || []),
     },
   };
 }

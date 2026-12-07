@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Calendar, CheckSquare, GraduationCap, Wallet } from 'lucide-react';
+import { Calendar, CheckSquare, GraduationCap, Plane, Wallet } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import {
   calculateMonthSummary,
@@ -95,6 +95,16 @@ export function TopNavPill() {
             {hasTodayAgenda && <span className="arch-dot bronze" aria-hidden="true" />}
           </span>
           <span>Agenda</span>
+        </button>
+
+        <button
+          type="button"
+          className={`silent-module-btn ${location.pathname === '/viagem' ? 'active' : ''}`}
+          aria-pressed={location.pathname === '/viagem'}
+          onClick={() => handleSelectModule('/viagem')}
+        >
+          <Plane size={15} strokeWidth={1.65} />
+          <span>Viagem</span>
         </button>
       </div>
     </nav>

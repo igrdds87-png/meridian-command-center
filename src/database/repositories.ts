@@ -18,6 +18,7 @@ import type {
   Reminder,
   ReminderList,
   StoredPdfDocument,
+  Trip,
   UserPreferences,
 } from './types';
 import { computeNextRecurrenceDate, getTodayStr } from '../utils/dates';
@@ -33,6 +34,7 @@ export interface MeridianSnapshot {
   userPreferences: UserPreferences;
   notificationSettings: NotificationSettings;
   finance: FinanceData;
+  trips: Trip[];
 }
 
 export async function loadAllData(): Promise<MeridianSnapshot> {
@@ -50,6 +52,7 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     prefRow,
     notifRow,
     financeRow,
+    trips,
   ] = await Promise.all([
     db.getAll('reminders'),
     db.getAll('reminderLists'),
@@ -61,6 +64,7 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     db.get('userPreferences', 'preferences'),
     db.get('notificationSettings', 'settings'),
     db.get('financeStore', 'state'),
+    db.getAll('viagens'),
   ]);
 
   const mergedPrefs: UserPreferences = {
@@ -102,7 +106,18 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     userPreferences: mergedPrefs,
     notificationSettings: mergedNotif,
     finance: mergedFinance || DEFAULT_FINANCE_DATA,
+    trips: (trips || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
   };
+}
+
+export async function saveTrip(trip: Trip): Promise<void> {
+  const db = await getDb();
+  await db.put('viagens', { ...trip, updatedAt: Date.now() });
+}
+
+export async function deleteTrip(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('viagens', id);
 }
 
 /* ==================== LEMBRETES ==================== */

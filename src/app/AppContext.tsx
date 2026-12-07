@@ -86,6 +86,7 @@ const emptySnapshot: MeridianSnapshot = {
   userPreferences: DEFAULT_USER_PREFERENCES,
   notificationSettings: DEFAULT_NOTIFICATION_SETTINGS,
   finance: DEFAULT_FINANCE_DATA,
+  trips: [],
 };
 
 function readStoredThemePref(): ThemePreference {

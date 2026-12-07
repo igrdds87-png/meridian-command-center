@@ -8,6 +8,7 @@ import { FacultyPage } from '../modules/faculty/FacultyPage';
 import { FinancePage } from '../modules/finance/FinancePage';
 import { RemindersPage } from '../modules/reminders/RemindersPage';
 import { SettingsPage } from '../modules/settings/SettingsPage';
+import { TravelPage } from '../modules/travel/TravelPage';
 
 function AppRoutes() {
   const { ready, introEnabled, introActive, introRunId, finishIntro } = useApp();
@@ -41,6 +42,7 @@ function AppRoutes() {
             <Route path="/faculdade" element={<FacultyPage />} />
             <Route path="/lembretes" element={<RemindersPage />} />
             <Route path="/agenda" element={<AgendaPage />} />
+            <Route path="/viagem" element={<TravelPage />} />
             <Route path="/configuracoes" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

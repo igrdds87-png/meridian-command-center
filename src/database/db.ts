@@ -10,11 +10,13 @@ import type {
   Reminder,
   ReminderList,
   StoredPdfDocument,
+  Trip,
   UserPreferences,
 } from './types';
+import { DEFAULT_INITIAL_TRIP } from './travelSeed';
 
 export const DB_NAME = 'MeridianDB';
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 export const DEFAULT_ASSISTANT_URL = 'https://gemini.google.com/';
 export const CEJUSC_APP_URL = 'https://igrdds87-png.github.io/cejusc-empresarial/';
@@ -161,6 +163,10 @@ interface MeridianDBSchema extends DBSchema {
     key: string;
     value: KeyValueRecord<FinanceData>;
   };
+  viagens: {
+    key: string;
+    value: Trip;
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<MeridianDBSchema>> | null = null;
@@ -226,6 +232,10 @@ export function getDb(): Promise<IDBPDatabase<MeridianDBSchema>> {
 
         if (!db.objectStoreNames.contains('financeStore')) {
           db.createObjectStore('financeStore', { keyPath: 'key' });
+        }
+
+        if (!db.objectStoreNames.contains('viagens')) {
+          db.createObjectStore('viagens', { keyPath: 'id' });
         }
       },
     });
@@ -312,6 +322,11 @@ export async function ensureInitialStores(): Promise<void> {
   const financeRow = await db.get('financeStore', 'state');
   if (!financeRow) {
     await db.put('financeStore', { key: 'state', value: DEFAULT_FINANCE_DATA });
+  }
+
+  const existingTrips = await db.getAll('viagens');
+  if (existingTrips.length === 0) {
+    await db.put('viagens', DEFAULT_INITIAL_TRIP);
   }
 }
 
