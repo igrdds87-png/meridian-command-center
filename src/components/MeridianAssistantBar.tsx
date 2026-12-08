@@ -133,8 +133,6 @@ export function MeridianAssistantBar() {
         if (!mutedSpeech) {
           setVoiceNotice('');
           void speakMeridianNeural(res.reply, apiKey, {
-            ttsExtraApiKey: data.userPreferences.ttsExtraApiKey,
-            ttsAzureRegion: data.userPreferences.ttsAzureRegion,
             onAudioStart: () => {
               setSpeaking(true);
             },

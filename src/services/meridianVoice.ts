@@ -1,21 +1,17 @@
 /**
- * Motor de Voz Neural da Meridian (Desacoplado da geração de texto Gemini — Custo R$ 0,00)
- * - ZERO window.speechSynthesis (voz robótica proibida)
- * - ZERO uso de Gemini 2.5 Native Audio (economiza 100% da cota de texto)
+ * Motor de Voz Automático da Meridian (Zero-Config, Livre de CORS, Custo R$ 0,00)
  *
- * Provedores suportados:
- * 1. Edge Neural TTS (WebSocket SSML, timeout estrito de 5s):
- *    - pt-BR-ThalitaNeural (padrão)
- *    - pt-BR-FranciscaNeural
- * 2. Azure Speech Services REST (Camada Gratuita F0 — 500 mil chars/mês, opcional)
- * 3. Google Cloud Text-to-Speech REST (Camada Gratuita — 1M chars/mês, pt-BR-Chirp3-HD-Aoede / pt-BR-Neural2-C)
+ * Cascata inteligente em 3 camadas:
+ * 1) Google Cloud TTS (pt-BR-Chirp3-HD-Aoede → pt-BR-Neural2-C) reutilizando automaticamente
+ *    a própria chave AIza... já salva em Inteligência Meridian (API Gemini).
+ * 2) Motor Neural Local Livre de CORS e Sem Chave (kokoro-js, voz feminina brasileira pf_dora)
+ *    executado client-side no navegador com cache persistente no IndexedDB.
+ * 3) Último recurso local (offline): window.speechSynthesis com voz feminina pt-BR travada
+ *    globalmente e fatiamento obrigatório ≤160 caracteres em fila sequencial (aguardando onend).
  */
 import { openDB, type IDBPDatabase } from 'idb';
 
-export type MeridianVoiceMode =
-  | 'pt-BR-ThalitaNeural'
-  | 'pt-BR-FranciscaNeural'
-  | 'pt-BR-Chirp3-HD-Aoede';
+export type MeridianVoiceMode = 'auto' | 'google-aoede' | 'dora-neural';
 
 export interface MeridianSpeakResult {
   usedNeural: boolean;
@@ -24,25 +20,55 @@ export interface MeridianSpeakResult {
 
 export interface MeridianSpeakOptions {
   overrideMode?: MeridianVoiceMode;
-  ttsExtraApiKey?: string;
-  ttsAzureRegion?: string;
   onAudioStart?: () => void;
   onAudioEnd?: () => void;
 }
 
-const VOICE_MODE_KEY = 'meridian_cc_neural_voice_mode_v2';
-const VOICE_CACHE_DB = 'MeridianVoiceCacheV3';
-const VOICE_CACHE_STORE = 'voice_cache_mp3';
-const EDGE_WS_TIMEOUT_MS = 5000;
-const EDGE_TRUSTED_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
-const EDGE_WS_ENDPOINT = `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${EDGE_TRUSTED_TOKEN}`;
+const VOICE_MODE_KEY = 'meridian_cc_neural_voice_mode_v3';
+const VOICE_CACHE_DB = 'MeridianVoiceCacheV4';
+const VOICE_CACHE_STORE = 'voice_cache_audio';
+const MAX_LOCAL_CHUNK = 160;
+
+const EXCLUDED_MALE_PATTERNS = [
+  'antonio',
+  'antônio',
+  'daniel',
+  'humberto',
+  'fabio',
+  'fábio',
+  'nicolau',
+  'julio',
+  'júlio',
+  'thiago',
+  'lucas',
+  'felipe',
+  'ricardo',
+  'male',
+  'masculino',
+];
+
+const PREFERRED_FEMALE_VOICES = [
+  'microsoft francisca',
+  'microsoft thalita',
+  'francisca',
+  'thalita',
+  'google português do brasil',
+  'google portugues do brasil',
+  'vitória',
+  'vitoria',
+  'camila',
+  'raquel',
+];
 
 let sharedAudioEl: HTMLAudioElement | null = null;
 let activeAudioUrl: string | null = null;
-let activeWs: WebSocket | null = null;
 let silentUnlockUrl: string | null = null;
 let playbackToken = 0;
+let lockedFemaleVoice: SpeechSynthesisVoice | null = null;
 let voiceCacheDbPromise: Promise<IDBPDatabase> | null = null;
+let kokoroInstancePromise: Promise<{
+  generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
+} | null> | null = null;
 
 function getVoiceCacheDb(): Promise<IDBPDatabase> {
   if (!voiceCacheDbPromise) {
@@ -57,22 +83,24 @@ function getVoiceCacheDb(): Promise<IDBPDatabase> {
   return voiceCacheDbPromise;
 }
 
-async function getCachedMp3(key: string): Promise<Blob | null> {
+async function getCachedAudio(key: string): Promise<Blob | null> {
   try {
     const db = await getVoiceCacheDb();
-    const buf = (await db.get(VOICE_CACHE_STORE, key)) as ArrayBuffer | undefined;
-    if (buf && buf.byteLength > 128) return new Blob([buf], { type: 'audio/mpeg' });
+    const row = (await db.get(VOICE_CACHE_STORE, key)) as { buf: ArrayBuffer; mime: string } | undefined;
+    if (row?.buf && row.buf.byteLength > 128) {
+      return new Blob([row.buf], { type: row.mime || 'audio/mpeg' });
+    }
   } catch {
     // ignora
   }
   return null;
 }
 
-async function putCachedMp3(key: string, blob: Blob): Promise<void> {
+async function putCachedAudio(key: string, blob: Blob): Promise<void> {
   try {
     const db = await getVoiceCacheDb();
     const buf = await blob.arrayBuffer();
-    await db.put(VOICE_CACHE_STORE, buf, key);
+    await db.put(VOICE_CACHE_STORE, { buf, mime: blob.type || 'audio/mpeg' }, key);
   } catch {
     // ignora
   }
@@ -106,17 +134,11 @@ function getSilentWavUrl(): string {
 export function getSavedNeuralVoiceMode(): MeridianVoiceMode {
   try {
     const val = localStorage.getItem(VOICE_MODE_KEY);
-    if (
-      val === 'pt-BR-ThalitaNeural' ||
-      val === 'pt-BR-FranciscaNeural' ||
-      val === 'pt-BR-Chirp3-HD-Aoede'
-    ) {
-      return val;
-    }
+    if (val === 'auto' || val === 'google-aoede' || val === 'dora-neural') return val;
   } catch {
     // ignora
   }
-  return 'pt-BR-ThalitaNeural';
+  return 'auto';
 }
 
 export function saveNeuralVoiceMode(mode: MeridianVoiceMode): void {
@@ -127,9 +149,6 @@ export function saveNeuralVoiceMode(mode: MeridianVoiceMode): void {
   }
 }
 
-/**
- * Remove asteriscos (*), hashtags (#), crases, links e emojis antes da síntese de voz.
- */
 export function sanitizeTextForSpeech(raw: string): string {
   return String(raw || '')
     .replace(/https?:\/\/\S+/gi, '')
@@ -144,28 +163,6 @@ export function sanitizeTextForSpeech(raw: string): string {
     .trim();
 }
 
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-function buildSsml(text: string, voiceName: string): string {
-  return `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='pt-BR'><voice name='${voiceName}'><prosody rate='+2%' pitch='+0Hz'>${escapeXml(text)}</prosody></voice></speak>`;
-}
-
-function randomHex32(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * Pré-aquece o elemento global HTMLAudioElement no gesto síncrono do usuário (PC e Android Chrome).
- */
 export function unlockMeridianAudio(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -182,23 +179,8 @@ export function unlockMeridianAudio(): void {
   }
 }
 
-/**
- * Interrompe e limpa imediatamente qualquer áudio ou WebSocket em reprodução.
- */
 export function stopMeridianVoice(): void {
   playbackToken += 1;
-  if (activeWs) {
-    try {
-      activeWs.onopen = null;
-      activeWs.onmessage = null;
-      activeWs.onerror = null;
-      activeWs.onclose = null;
-      activeWs.close();
-    } catch {
-      // ignora
-    }
-    activeWs = null;
-  }
   if (sharedAudioEl) {
     try {
       sharedAudioEl.onplaying = null;
@@ -218,211 +200,16 @@ export function stopMeridianVoice(): void {
     }
     activeAudioUrl = null;
   }
-}
-
-/**
- * 1) Edge Neural TTS via WebSocket SSML (timeout estrito de 5s)
- */
-function synthesizeViaEdgeWs(
-  cleanText: string,
-  voiceName: 'pt-BR-ThalitaNeural' | 'pt-BR-FranciscaNeural',
-  token: number
-): Promise<{ blob: Blob | null; errorDetail?: string }> {
-  return new Promise((resolve) => {
-    if (typeof WebSocket === 'undefined') {
-      resolve({ blob: null, errorDetail: 'WebSocket indisponível' });
-      return;
-    }
-
-    let settled = false;
-    const audioChunks: Uint8Array[] = [];
-    const reqId = randomHex32();
-
-    const finish = (blob: Blob | null, errorDetail?: string) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      if (activeWs === ws) activeWs = null;
-      try {
-        ws.close();
-      } catch {
-        // ignora
-      }
-      resolve({ blob, errorDetail });
-    };
-
-    let ws: WebSocket;
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      ws = new WebSocket(`${EDGE_WS_ENDPOINT}&ConnectionId=${reqId}`);
-      ws.binaryType = 'arraybuffer';
-      activeWs = ws;
-    } catch (err) {
-      resolve({ blob: null, errorDetail: err instanceof Error ? err.message : 'Erro ao abrir WS' });
-      return;
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignora
     }
-
-    const timer = window.setTimeout(() => {
-      finish(null, 'Edge TTS indisponível (timeout de 5s — bloqueio CORS/Origin no navegador)');
-    }, EDGE_WS_TIMEOUT_MS);
-
-    ws.onopen = () => {
-      if (token !== playbackToken) {
-        finish(null);
-        return;
-      }
-      const ts = new Date().toUTCString();
-      const configMsg =
-        `X-Timestamp:${ts}\r\n` +
-        `Content-Type:application/json; charset=utf-8\r\n` +
-        `Path:speech.config\r\n\r\n` +
-        JSON.stringify({
-          context: {
-            synthesis: {
-              audio: {
-                metadataoptions: { sentenceBoundaryEnabled: 'false', wordBoundaryEnabled: 'false' },
-                outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
-              },
-            },
-          },
-        });
-      ws.send(configMsg);
-
-      const ssml = buildSsml(cleanText, voiceName);
-      const ssmlMsg =
-        `X-RequestId:${reqId}\r\n` +
-        `Content-Type:application/ssml+xml\r\n` +
-        `X-Timestamp:${ts}Z\r\n` +
-        `Path:ssml\r\n\r\n` +
-        ssml;
-      ws.send(ssmlMsg);
-    };
-
-    ws.onmessage = (ev) => {
-      if (token !== playbackToken) {
-        finish(null);
-        return;
-      }
-      if (typeof ev.data === 'string') {
-        if (ev.data.includes('Path:turn.end')) {
-          if (audioChunks.length > 0) {
-            const blob = new Blob(
-              audioChunks.map((c) => c.buffer.slice(c.byteOffset, c.byteOffset + c.byteLength) as ArrayBuffer),
-              { type: 'audio/mpeg' }
-            );
-            finish(blob);
-          } else {
-            finish(null, 'Edge TTS não retornou áudio');
-          }
-        }
-        return;
-      }
-      if (ev.data instanceof ArrayBuffer) {
-        const bytes = new Uint8Array(ev.data);
-        if (bytes.byteLength < 2) return;
-        const headerLen = (bytes[0] << 8) | bytes[1];
-        const headerEnd = 2 + headerLen;
-        if (headerEnd < bytes.byteLength) {
-          audioChunks.push(bytes.subarray(headerEnd));
-        }
-      }
-    };
-
-    ws.onerror = () => {
-      finish(null, 'Edge TTS bloqueado pelo navegador/Origin (configure uma chave gratuita Azure ou Google Cloud TTS nas Configurações)');
-    };
-
-    ws.onclose = () => {
-      if (!settled) {
-        finish(null, 'Conexão Edge TTS encerrada antes do áudio');
-      }
-    };
-  });
-}
-
-/**
- * 2) Azure Speech Services REST (Camada Gratuita F0 — 500k chars/mês)
- */
-async function synthesizeViaAzureRest(
-  cleanText: string,
-  voiceName: 'pt-BR-ThalitaNeural' | 'pt-BR-FranciscaNeural',
-  apiKey: string,
-  region = 'brazilsouth'
-): Promise<{ blob: Blob | null; errorDetail?: string }> {
-  const cleanRegion = (region || 'brazilsouth').trim().toLowerCase();
-  try {
-    const res = await fetch(
-      `https://${encodeURIComponent(cleanRegion)}.tts.speech.microsoft.com/cognitiveservices/v1`,
-      {
-        method: 'POST',
-        headers: {
-          'Ocp-Apim-Subscription-Key': apiKey,
-          'Content-Type': 'application/ssml+xml',
-          'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
-        },
-        body: buildSsml(cleanText, voiceName),
-      }
-    );
-    if (!res.ok) {
-      return { blob: null, errorDetail: `Azure Speech HTTP ${res.status}` };
-    }
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength < 128) return { blob: null, errorDetail: 'Azure retornou áudio vazio' };
-    return { blob: new Blob([buf], { type: 'audio/mpeg' }) };
-  } catch (err) {
-    return { blob: null, errorDetail: err instanceof Error ? err.message : 'Erro Azure TTS' };
   }
 }
 
-/**
- * 3) Google Cloud Text-to-Speech REST (Camada Gratuita — 1M chars/mês, Chirp3-HD-Aoede / Neural2-C)
- */
-async function synthesizeViaGoogleCloudTts(
-  cleanText: string,
-  apiKey: string
-): Promise<{ blob: Blob | null; errorDetail?: string }> {
-  const voicesToTry = ['pt-BR-Chirp3-HD-Aoede', 'pt-BR-Neural2-C'];
-  let lastErr = '';
-
-  for (const voiceName of voicesToTry) {
-    try {
-      const res = await fetch(
-        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-          body: JSON.stringify({
-            input: { text: cleanText },
-            voice: { languageCode: 'pt-BR', name: voiceName },
-            audioConfig: { audioEncoding: 'MP3', speakingRate: 1.02 },
-          }),
-        }
-      );
-
-      if (!res.ok) {
-        const raw = await res.text().catch(() => '');
-        lastErr = `Google Cloud TTS HTTP ${res.status}${raw ? ` (${raw.slice(0, 90)})` : ''}`;
-        continue;
-      }
-
-      const json = (await res.json()) as { audioContent?: string };
-      if (!json.audioContent) {
-        lastErr = 'Google Cloud TTS sem audioContent';
-        continue;
-      }
-
-      const binary = atob(json.audioContent);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-      return { blob: new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/mpeg' }) };
-    } catch (err) {
-      lastErr = err instanceof Error ? err.message : 'Erro Google Cloud TTS';
-    }
-  }
-
-  return { blob: null, errorDetail: lastErr || 'Erro Google Cloud TTS' };
-}
-
-function playMp3Blob(blob: Blob, token: number, onStart?: () => void): Promise<boolean> {
+function playAudioBlob(blob: Blob, token: number, onStart?: () => void): Promise<boolean> {
   return new Promise((resolve) => {
     if (token !== playbackToken) {
       resolve(false);
@@ -481,12 +268,210 @@ function playMp3Blob(blob: Blob, token: number, onStart?: () => void): Promise<b
 }
 
 /**
- * Sintetiza e reproduz a voz neural da Meridian (Edge TTS / Azure F0 / Google Cloud TTS).
- * Zero window.speechSynthesis. Nunca trava o texto na tela.
+ * Tentativa 1: Google Cloud Text-to-Speech (pt-BR-Chirp3-HD-Aoede → pt-BR-Neural2-C)
+ * reutilizando automaticamente a chave AIza... já salva no app.
+ */
+async function tryGoogleCloudTts(cleanText: string, apiKey: string): Promise<Blob | null> {
+  const cleanKey = (apiKey || '').replace(/[\s\r\n"']/g, '').trim();
+  if (!cleanKey) return null;
+
+  const cacheKey = `gcp-aoede::${cleanText}`;
+  const cached = await getCachedAudio(cacheKey);
+  if (cached) return cached;
+
+  for (const voiceName of ['pt-BR-Chirp3-HD-Aoede', 'pt-BR-Neural2-C']) {
+    try {
+      const controller = new AbortController();
+      const t = window.setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(
+        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            input: { text: cleanText },
+            voice: { languageCode: 'pt-BR', name: voiceName },
+            audioConfig: { audioEncoding: 'MP3', speakingRate: 1.02 },
+          }),
+        }
+      );
+      window.clearTimeout(t);
+
+      if (!res.ok) continue;
+      const json = (await res.json()) as { audioContent?: string };
+      if (!json.audioContent) continue;
+
+      const binary = atob(json.audioContent);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/mpeg' });
+      void putCachedAudio(cacheKey, blob);
+      return blob;
+    } catch {
+      // passa para a próxima voz / camada
+    }
+  }
+  return null;
+}
+
+/**
+ * Tentativa 2 (Zero-Config / Sem chave / Livre de CORS):
+ * kokoro-js client-side com voz feminina brasileira neural (pf_dora).
+ */
+async function tryKokoroDora(cleanText: string): Promise<Blob | null> {
+  const cacheKey = `kokoro-dora::${cleanText}`;
+  const cached = await getCachedAudio(cacheKey);
+  if (cached) return cached;
+
+  try {
+    if (!kokoroInstancePromise) {
+      kokoroInstancePromise = import('kokoro-js')
+        .then(async (mod) => {
+          const tts = await mod.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
+            dtype: 'q8',
+          });
+          return tts as unknown as {
+            generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
+          };
+        })
+        .catch(() => null);
+    }
+    const tts = await kokoroInstancePromise;
+    if (!tts) return null;
+    const audio = await tts.generate(cleanText, { voice: 'pf_dora' });
+    const blob = audio.toBlob();
+    void putCachedAudio(cacheKey, blob);
+    return blob;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tentativa 3 (Último recurso local):
+ * window.speechSynthesis com voz feminina pt-BR travada globalmente e fila sequencial ≤160 chars.
+ */
+async function ensureLockedFemalePtBrVoice(): Promise<SpeechSynthesisVoice | null> {
+  if (lockedFemaleVoice) return lockedFemaleVoice;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+
+  const pick = () => {
+    const all = window.speechSynthesis.getVoices() || [];
+    const females = all.filter((v) => {
+      const lang = (v.lang || '').toLowerCase().replace('_', '-');
+      const isPt = lang === 'pt-br' || lang.startsWith('pt-br-') || lang === 'pt';
+      if (!isPt) return false;
+      const lower = v.name.toLowerCase();
+      return !EXCLUDED_MALE_PATTERNS.some((m) => lower.includes(m));
+    });
+    for (const pref of PREFERRED_FEMALE_VOICES) {
+      const hit = females.find((v) => v.name.toLowerCase().includes(pref));
+      if (hit) {
+        lockedFemaleVoice = hit;
+        return hit;
+      }
+    }
+    lockedFemaleVoice = females[0] || null;
+    return lockedFemaleVoice;
+  };
+
+  if (window.speechSynthesis.getVoices().length > 0) return pick();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      window.speechSynthesis.removeEventListener('voiceschanged', done);
+      resolve(pick());
+    };
+    window.speechSynthesis.addEventListener('voiceschanged', done);
+    window.setTimeout(done, 500);
+  });
+}
+
+function chunkTo160(text: string): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= MAX_LOCAL_CHUNK) return [clean];
+
+  const chunks: string[] = [];
+  let rem = clean;
+  while (rem.length > MAX_LOCAL_CHUNK) {
+    const slice = rem.slice(0, MAX_LOCAL_CHUNK);
+    let idx = -1;
+    for (let i = slice.length - 1; i >= 24; i -= 1) {
+      const c = slice[i];
+      if ((c === '.' || c === '!' || c === '?' || c === ';') && (i === slice.length - 1 || slice[i + 1] === ' ')) {
+        idx = i + 1;
+        break;
+      }
+    }
+    if (idx === -1) {
+      const sp = slice.lastIndexOf(' ');
+      idx = sp > 20 ? sp : MAX_LOCAL_CHUNK;
+    }
+    chunks.push(rem.slice(0, idx).trim());
+    rem = rem.slice(idx).trim();
+  }
+  if (rem) chunks.push(rem);
+  return chunks.filter(Boolean);
+}
+
+async function speakLocalQueued160(
+  cleanText: string,
+  token: number,
+  onStart?: () => void
+): Promise<void> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const voice = await ensureLockedFemalePtBrVoice();
+  if (token !== playbackToken) return;
+
+  const chunks = chunkTo160(cleanText);
+  let started = false;
+
+  for (const chunk of chunks) {
+    if (token !== playbackToken) break;
+    await new Promise<void>((resolve) => {
+      if (token !== playbackToken) {
+        resolve();
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(chunk);
+      utter.lang = 'pt-BR';
+      utter.rate = 1.03;
+      utter.pitch = 1.02;
+      if (voice) utter.voice = voice;
+
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      utter.onstart = () => {
+        if (!started) {
+          started = true;
+          onStart?.();
+        }
+      };
+      utter.onend = done;
+      utter.onerror = done;
+      window.speechSynthesis.speak(utter);
+    });
+  }
+}
+
+/**
+ * Executa a cascata automática de voz da Meridian (zero CORS, zero chave extra):
+ * 1) Google Cloud TTS (Aoede HD / Neural2-C) usando a chave Gemini existente
+ * 2) Kokoro-js Neural client-side (pf_dora — sem chave, sem CORS)
+ * 3) Fila local blindada ≤160 chars com voz feminina pt-BR travada
  */
 export async function speakMeridianNeural(
   rawText: string,
-  fallbackGoogleKey?: string,
+  geminiApiKey?: string,
   overrideOrOptions?: MeridianVoiceMode | MeridianSpeakOptions
 ): Promise<MeridianSpeakResult> {
   const opts: MeridianSpeakOptions =
@@ -505,81 +490,26 @@ export async function speakMeridianNeural(
   stopMeridianVoice();
   const token = playbackToken;
   const mode: MeridianVoiceMode = opts.overrideMode ?? getSavedNeuralVoiceMode();
-  const extraKey = (opts.ttsExtraApiKey || '').replace(/[\s\r\n"']/g, '').trim();
-  const googleKey = extraKey.startsWith('AIza')
-    ? extraKey
-    : (fallbackGoogleKey || '').replace(/[\s\r\n"']/g, '').trim();
-  const azureKey = extraKey && !extraKey.startsWith('AIza') ? extraKey : '';
-  const azureRegion = opts.ttsAzureRegion || 'brazilsouth';
 
-  // 1) Cache local MP3 instantâneo
-  const cacheKey = `${mode}::${clean}`;
-  const cached = await getCachedMp3(cacheKey);
-  if (cached && token === playbackToken) {
-    const ok = await playMp3Blob(cached, token, opts.onAudioStart);
-    return finish({ usedNeural: ok });
-  }
-
-  // 2) Modo Google Cloud TTS (Aoede HD — 1M chars grátis)
-  if (mode === 'pt-BR-Chirp3-HD-Aoede') {
-    if (!googleKey) {
-      return finish({
-        usedNeural: false,
-        fallbackReason: 'Adicione sua chave Google Cloud TTS em Configurações para usar Aoede HD.',
-      });
-    }
-    const gRes = await synthesizeViaGoogleCloudTts(clean, googleKey);
+  // Tentativa 1: Google Cloud TTS (reaproveita a chave Gemini AIza... já salva)
+  if (mode === 'auto' || mode === 'google-aoede') {
+    const gBlob = await tryGoogleCloudTts(clean, geminiApiKey || '');
     if (token !== playbackToken) return finish({ usedNeural: false });
-    if (gRes.blob) {
-      void putCachedMp3(cacheKey, gRes.blob);
-      const ok = await playMp3Blob(gRes.blob, token, opts.onAudioStart);
+    if (gBlob) {
+      const ok = await playAudioBlob(gBlob, token, opts.onAudioStart);
       return finish({ usedNeural: ok });
     }
-    return finish({
-      usedNeural: false,
-      fallbackReason: gRes.errorDetail || 'Google Cloud TTS indisponível.',
-    });
   }
 
-  // 3) Se o usuário configurou chave Azure Speech F0, usa direto (oficial, sem CORS)
-  if (azureKey) {
-    const azRes = await synthesizeViaAzureRest(clean, mode, azureKey, azureRegion);
-    if (token !== playbackToken) return finish({ usedNeural: false });
-    if (azRes.blob) {
-      void putCachedMp3(cacheKey, azRes.blob);
-      const ok = await playMp3Blob(azRes.blob, token, opts.onAudioStart);
-      return finish({ usedNeural: ok });
-    }
-    return finish({
-      usedNeural: false,
-      fallbackReason: azRes.errorDetail || 'Azure Speech indisponível.',
-    });
-  }
-
-  // 4) Edge Neural TTS gratuito sem chave (timeout estrito de 5s)
-  const edgeRes = await synthesizeViaEdgeWs(clean, mode, token);
+  // Tentativa 2: Kokoro-js Neural client-side (pf_dora — zero CORS, sem chave)
+  const doraBlob = await tryKokoroDora(clean);
   if (token !== playbackToken) return finish({ usedNeural: false });
-  if (edgeRes.blob) {
-    void putCachedMp3(cacheKey, edgeRes.blob);
-    const ok = await playMp3Blob(edgeRes.blob, token, opts.onAudioStart);
+  if (doraBlob) {
+    const ok = await playAudioBlob(doraBlob, token, opts.onAudioStart);
     return finish({ usedNeural: ok });
   }
 
-  // 5) Se Edge falhar (ex.: bloqueio Origin) e houver chave Google Cloud configurada, tenta Google Cloud TTS
-  if (extraKey.startsWith('AIza')) {
-    const gRes = await synthesizeViaGoogleCloudTts(clean, extraKey);
-    if (token !== playbackToken) return finish({ usedNeural: false });
-    if (gRes.blob) {
-      void putCachedMp3(cacheKey, gRes.blob);
-      const ok = await playMp3Blob(gRes.blob, token, opts.onAudioStart);
-      return finish({ usedNeural: ok });
-    }
-  }
-
-  return finish({
-    usedNeural: false,
-    fallbackReason:
-      edgeRes.errorDetail ||
-      'Áudio indisponível no momento. Configure uma chave gratuita Azure F0 ou Google Cloud TTS nas Configurações.',
-  });
+  // Tentativa 3: Último recurso local (voz feminina travada + fila sequencial ≤160 chars)
+  await speakLocalQueued160(clean, token, opts.onAudioStart);
+  return finish({ usedNeural: false });
 }

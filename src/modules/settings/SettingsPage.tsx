@@ -105,32 +105,6 @@ export function SettingsPage() {
   );
   const [previewingVoice, setPreviewingVoice] = useState(false);
   const [voicePreviewNotice, setVoicePreviewNotice] = useState('');
-  const [showTtsExtraBox, setShowTtsExtraBox] = useState(
-    Boolean(data.userPreferences.ttsExtraApiKey)
-  );
-  const [ttsExtraApiKey, setTtsExtraApiKey] = useState(data.userPreferences.ttsExtraApiKey || '');
-  const [ttsAzureRegion, setTtsAzureRegion] = useState(
-    data.userPreferences.ttsAzureRegion || 'brazilsouth'
-  );
-
-  const handleSaveTtsExtra = async () => {
-    const cleanKey = ttsExtraApiKey.replace(/[\s\r\n"']/g, '').trim();
-    const cleanRegion = (ttsAzureRegion || 'brazilsouth').trim().toLowerCase();
-    setTtsExtraApiKey(cleanKey);
-    setTtsAzureRegion(cleanRegion);
-    await saveUserPreferences({
-      ...data.userPreferences,
-      ttsExtraApiKey: cleanKey,
-      ttsAzureRegion: cleanRegion,
-    });
-    await refreshData();
-    showToast(
-      cleanKey
-        ? 'Chave TTS extra salva e sincronizada na nuvem criptografada.'
-        : 'Chave TTS extra removida.',
-      'success'
-    );
-  };
 
   const handleSaveGeminiKey = async () => {
     const clean = sanitizeGeminiApiKey(geminiApiKey);
@@ -785,7 +759,7 @@ export function SettingsPage() {
           <div style={{ minWidth: 160 }}>
             <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Voz da Assistente</div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Voz neural dedicada (separada da cota de texto Gemini)
+              Voz feminina automática em português (sem configuração extra)
             </div>
           </div>
 
@@ -798,13 +772,13 @@ export function SettingsPage() {
                 const val = e.target.value as MeridianVoiceMode;
                 setNeuralVoiceMode(val);
                 saveNeuralVoiceMode(val);
-                showToast('Voz neural da assistente atualizada.', 'success');
+                showToast('Voz da assistente atualizada.', 'success');
               }}
-              style={{ maxWidth: 290, minHeight: 36 }}
+              style={{ maxWidth: 270, minHeight: 36 }}
             >
-              <option value="pt-BR-ThalitaNeural">Thalita Neural (Gratuita • Sem chave)</option>
-              <option value="pt-BR-FranciscaNeural">Francisca Neural (Gratuita • Sem chave)</option>
-              <option value="pt-BR-Chirp3-HD-Aoede">Aoede HD (Google Cloud TTS • 1M chars grátis)</option>
+              <option value="auto">Automática (Aoede HD + Neural Livre)</option>
+              <option value="google-aoede">Aoede HD (Google Cloud)</option>
+              <option value="dora-neural">Dora Neural (Sem chave)</option>
             </select>
 
             <button
@@ -819,11 +793,7 @@ export function SettingsPage() {
                 void speakMeridianNeural(
                   'Sistemas operacionais, Senhor Igor. E, a julgar pela sua agenda, o senhor continua precisando cortar o cabelo.',
                   geminiApiKey || data.userPreferences.geminiApiKey || '',
-                  {
-                    overrideMode: neuralVoiceMode,
-                    ttsExtraApiKey: ttsExtraApiKey || data.userPreferences.ttsExtraApiKey,
-                    ttsAzureRegion: ttsAzureRegion || data.userPreferences.ttsAzureRegion,
-                  }
+                  { overrideMode: neuralVoiceMode }
                 )
                   .then((res) => {
                     if (res.fallbackReason) {
@@ -837,67 +807,6 @@ export function SettingsPage() {
               <span>{previewingVoice ? 'Gerando...' : 'Ouvir prévia'}</span>
             </button>
           </div>
-        </div>
-
-        {/* Campo colapsável/opcional: Chave TTS Extra (Azure F0 ou Google Cloud TTS) */}
-        <div style={{ marginTop: 10 }}>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ padding: '4px 0', minHeight: 28, fontSize: '0.76rem', color: 'var(--accent-bronze)' }}
-            onClick={() => setShowTtsExtraBox((v) => !v)}
-          >
-            {showTtsExtraBox ? '▾ ' : '▸ '}
-            Chave TTS Extra (Azure ou Google Cloud — opcional)
-          </button>
-
-          {showTtsExtraBox && (
-            <div
-              style={{
-                marginTop: 8,
-                padding: 12,
-                borderRadius: 12,
-                border: '1px solid var(--border-subtle)',
-                backgroundColor: 'var(--surface-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                Opcional: cole uma chave gratuita oficial da <strong>Azure Speech F0</strong> (500 mil
-                caracteres/mês) ou <strong>Google Cloud TTS</strong> (1 milhão/mês, começa com{' '}
-                <code>AIza</code>). Fica criptografada na sua nuvem privada.
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input
-                  type="password"
-                  className="input"
-                  value={ttsExtraApiKey}
-                  onChange={(e) => setTtsExtraApiKey(e.target.value)}
-                  placeholder="Chave Azure Speech ou Google Cloud TTS (AIza...)"
-                  style={{ flex: '2 1 220px' }}
-                />
-                {ttsExtraApiKey && !ttsExtraApiKey.trim().startsWith('AIza') && (
-                  <input
-                    type="text"
-                    className="input"
-                    value={ttsAzureRegion}
-                    onChange={(e) => setTtsAzureRegion(e.target.value)}
-                    placeholder="Região Azure (ex.: brazilsouth)"
-                    style={{ flex: '1 1 130px' }}
-                  />
-                )}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void handleSaveTtsExtra()}
-                >
-                  Salvar chave TTS
-                </button>
-              </div>
-            </div>
-          )}
         </div>
 
         {voicePreviewNotice && (
