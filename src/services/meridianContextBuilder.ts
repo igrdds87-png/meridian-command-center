@@ -66,6 +66,23 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
   );
   const monthSummary = calculateMonthSummary(monthItems, monthIncome);
 
+  const categoriasGastos: Record<string, number> = {};
+  for (const it of monthItems) {
+    const cat = it.categoria || 'Outros';
+    categoriasGastos[cat] = Number(((categoriasGastos[cat] || 0) + it.valor).toFixed(2));
+  }
+
+  const parcelasFuturas = snapshot.finance.expenses
+    .filter((e) => e.totalParcelas > 1)
+    .map((e) => ({
+      nome: e.nome,
+      categoria: e.categoria,
+      valorParcela: e.valor,
+      totalParcelas: e.totalParcelas,
+      mesInicio: e.mesInicio,
+      responsavel: e.responsavel,
+    }));
+
   const financeSummary = {
     mesAtual: currentMonth,
     entradasMesAtual: {
@@ -80,6 +97,8 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
       contasPagas: monthSummary.igorPaidCount,
       contasTotais: monthSummary.igorTotalCount,
     },
+    categoriasGastosMesAtual: categoriasGastos,
+    parcelasFuturas,
     itensMesAtual: monthItems.map((it) => ({
       id: it.id,
       nome: it.nome,
