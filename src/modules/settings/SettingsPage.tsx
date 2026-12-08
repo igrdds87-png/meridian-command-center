@@ -759,7 +759,7 @@ export function SettingsPage() {
           <div style={{ minWidth: 160 }}>
             <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Voz da Assistente</div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Voz neural humana (Gemini Native Audio) com fallback offline
+              Voz feminina neural exclusiva da API Gemini (Web Audio API)
             </div>
           </div>
 
@@ -772,15 +772,13 @@ export function SettingsPage() {
                 const val = e.target.value as MeridianVoiceMode;
                 setNeuralVoiceMode(val);
                 saveNeuralVoiceMode(val);
-                showToast('Voz da assistente atualizada.', 'success');
+                showToast('Voz neural da assistente atualizada.', 'success');
               }}
               style={{ maxWidth: 250, minHeight: 36 }}
             >
-              <option value="Aoede">Aoede — Suave e natural (Gemini Neural)</option>
-              <option value="Kore">Kore — Firme e articulada (Gemini Neural)</option>
-              <option value="Leda">Leda — Leve e expressiva (Gemini Neural)</option>
-              <option value="Dora">Dora — Voz Neural Offline (Ilimitada)</option>
-              <option value="offline">Voz Local do Aparelho (Offline)</option>
+              <option value="Aoede">Aoede — Natural e expressiva (Padrão)</option>
+              <option value="Kore">Kore — Firme e articulada</option>
+              <option value="Leda">Leda — Leve e calorosa</option>
             </select>
 
             <button
