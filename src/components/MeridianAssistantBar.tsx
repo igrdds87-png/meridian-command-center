@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AudioLines,
@@ -38,6 +38,36 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+}
+
+function renderInlineMarkdown(line: string) {
+  const tokens = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      return <strong key={i}>{tok.slice(2, -2)}</strong>;
+    }
+    if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
+      return <em key={i}>{tok.slice(1, -1)}</em>;
+    }
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+      return <code key={i}>{tok.slice(1, -1)}</code>;
+    }
+    return <Fragment key={i}>{tok.replace(/\*\*/g, '')}</Fragment>;
+  });
+}
+
+function renderFormattedReply(text: string) {
+  const lines = text.split('\n');
+  return lines.map((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return <div key={idx} style={{ height: 6 }} />;
+    const cleaned = trimmed.replace(/^#{1,6}\s+/, '').replace(/^[-*]\s+/, '• ');
+    return (
+      <div key={idx} style={{ marginBottom: 2 }}>
+        {renderInlineMarkdown(cleaned)}
+      </div>
+    );
+  });
 }
 
 export function MeridianAssistantBar() {
@@ -351,7 +381,7 @@ export function MeridianAssistantBar() {
 
         {replyText && (
           <div className="meridian-ai-reply">
-            <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{replyText}</p>
+            <div>{renderFormattedReply(replyText)}</div>
             {voiceNotice && (
               <div style={{ marginTop: 6, fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
                 {voiceNotice}

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "idb": "^8.0.0",
+    "kokoro-js": "^1.2.1",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",

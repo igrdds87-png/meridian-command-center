@@ -1,15 +1,14 @@
 /**
- * Motor de Voz Neural Humana da Meridian (Gemini 2.5 Flash Preview TTS — custo R$ 0,00)
- * - Sincronia exata texto-voz via callback onAudioStart (disparado em audio.onplaying / utter.onstart)
- * - Pipeline paralelo por primeira sentença (fatiamento por ., !, ?)
- * - Cache local em IndexedDB (voice_cache) para frases repetidas
- * - Player HTMLAudioElement + AudioContext persistentes pré-aquecidos no clique/toque
+ * Motor de Voz Neural Humana da Meridian (custo R$ 0,00)
+ * - 1 chamada única por turno ao gemini-2.5-flash-preview-tts (texto resumido até 280 chars) para evitar HTTP 429
+ * - Fallback neural local ilimitado via kokoro-js (voz brasileira feminina pf_dora) sem cota de API
+ * - Cache persistente em IndexedDB (voice_cache) + sincronia exata texto-voz (onAudioStart)
  */
 import { openDB, type IDBPDatabase } from 'idb';
 import { sanitizeGeminiApiKey } from './meridianAiService';
 import { sanitizeTextForSpeech, selectFemalePtBrVoice } from './meridianVoiceService';
 
-export type MeridianVoiceMode = 'Aoede' | 'Kore' | 'Leda' | 'offline';
+export type MeridianVoiceMode = 'Aoede' | 'Kore' | 'Leda' | 'Dora' | 'offline';
 
 export interface MeridianSpeakResult {
   usedNeural: boolean;
@@ -24,6 +23,7 @@ export interface MeridianSpeakOptions {
 const VOICE_MODE_KEY = 'meridian_cc_neural_voice_mode_v1';
 const VOICE_CACHE_DB = 'MeridianVoiceCache';
 const VOICE_CACHE_STORE = 'voice_cache';
+const MAX_SPEECH_CHARS = 280;
 const GEMINI_TTS_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent';
 
@@ -33,6 +33,9 @@ let activeAudioUrl: string | null = null;
 let silentUnlockUrl: string | null = null;
 let speechCancelToken = 0;
 let voiceCacheDbPromise: Promise<IDBPDatabase> | null = null;
+let kokoroInstancePromise: Promise<{
+  generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
+} | null> | null = null;
 
 function getVoiceCacheDb(): Promise<IDBPDatabase> {
   if (!voiceCacheDbPromise) {
@@ -98,7 +101,9 @@ function getSilentWavUrl(): string {
 export function getSavedNeuralVoiceMode(): MeridianVoiceMode {
   try {
     const val = localStorage.getItem(VOICE_MODE_KEY);
-    if (val === 'Aoede' || val === 'Kore' || val === 'Leda' || val === 'offline') return val;
+    if (val === 'Aoede' || val === 'Kore' || val === 'Leda' || val === 'Dora' || val === 'offline') {
+      return val;
+    }
   } catch {
     // ignora
   }
@@ -113,10 +118,6 @@ export function saveNeuralVoiceMode(mode: MeridianVoiceMode): void {
   }
 }
 
-/**
- * Pré-aquecimento persistente de HTMLAudioElement + AudioContext dentro do gesto síncrono do usuário
- * (Chrome desktop e Android Chrome).
- */
 export function unlockMeridianAudio(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -194,7 +195,7 @@ export function pcmToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
   const dataSize = pcmBytes.byteLength;
 
   const writeStr = (offset: number, s: string) => {
-    for (let i = 0; i < s.length; i += 1) view.setUint8(offset + i, s.charCodeAt(i));
+    for (let i = 0; i < s.length; i += 1) vSet(view, offset + i, s.charCodeAt(i));
   };
 
   writeStr(0, 'RIFF');
@@ -214,73 +215,59 @@ export function pcmToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
   return new Blob([header, pcmBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
 }
 
-function splitIntoSentences(cleanText: string): string[] {
-  const parts = cleanText
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return parts.length > 0 ? parts : [cleanText];
+function vSet(view: DataView, offset: number, val: number): void {
+  view.setUint8(offset, val);
 }
 
-function speakOfflineBySentences(
-  sentences: string[],
-  token: number,
-  notifyStart: () => void
-): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    notifyStart();
-    return;
+/**
+ * Resume o texto limpo para até 280 caracteres respeitando pontuação/palavras (1 chamada única de TTS).
+ */
+function summarizeForSpeech(cleanText: string, maxLen = MAX_SPEECH_CHARS): string {
+  if (cleanText.length <= maxLen) return cleanText;
+  const slice = cleanText.slice(0, maxLen);
+  const lastPunct = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '));
+  if (lastPunct >= 80) {
+    return slice.slice(0, lastPunct + 1).trim();
   }
-
-  const voice = selectFemalePtBrVoice();
-  let idx = 0;
-  let started = false;
-
-  const speakNext = () => {
-    if (token !== speechCancelToken || idx >= sentences.length) return;
-    const utter = new SpeechSynthesisUtterance(sentences[idx]);
-    utter.lang = 'pt-BR';
-    utter.rate = 1.04;
-    utter.pitch = 1.02;
-    if (voice) utter.voice = voice;
-    utter.onstart = () => {
-      if (!started) {
-        started = true;
-        notifyStart();
-      }
-    };
-    utter.onerror = () => {
-      if (!started) {
-        started = true;
-        notifyStart();
-      }
-    };
-    utter.onend = () => {
-      idx += 1;
-      if (token === speechCancelToken && idx < sentences.length) {
-        window.setTimeout(speakNext, 120);
-      }
-    };
-    window.speechSynthesis.speak(utter);
-  };
-
-  // Garantia contra travamento caso onstart não dispare em algum navegador
-  window.setTimeout(() => {
-    if (!started && token === speechCancelToken) {
-      started = true;
-      notifyStart();
-    }
-  }, 500);
-
-  speakNext();
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace > 40 ? slice.slice(0, lastSpace) : slice).trim();
 }
 
-async function fetchSentenceWav(
-  sentence: string,
-  mode: Exclude<MeridianVoiceMode, 'offline'>,
+async function synthesizeWithKokoroDora(speechText: string): Promise<Blob | null> {
+  const cacheKey = `kokoro-pf_dora::${speechText}`;
+  const cached = await getCachedWav(cacheKey);
+  if (cached) return cached;
+
+  try {
+    if (!kokoroInstancePromise) {
+      kokoroInstancePromise = import('kokoro-js')
+        .then(async (mod) => {
+          const tts = await mod.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
+            dtype: 'q8',
+          });
+          return tts as unknown as {
+            generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
+          };
+        })
+        .catch(() => null);
+    }
+    const tts = await kokoroInstancePromise;
+    if (!tts) return null;
+    const audio = await tts.generate(speechText, { voice: 'pf_dora' });
+    const blob = audio.toBlob();
+    void putCachedWav(cacheKey, blob);
+    return blob;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchSingleGeminiWav(
+  speechText: string,
+  mode: 'Aoede' | 'Kore' | 'Leda',
   cleanKey: string
-): Promise<{ blob: Blob | null; errorDetail?: string }> {
-  const cacheKey = `${mode}::${sentence}`;
+): Promise<{ blob: Blob | null; status?: number; errorDetail?: string }> {
+  const cacheKey = `${mode}::${speechText}`;
   const cached = await getCachedWav(cacheKey);
   if (cached) return { blob: cached };
 
@@ -294,7 +281,7 @@ async function fetchSentenceWav(
             role: 'user',
             parts: [
               {
-                text: `Leia o texto a seguir em português do Brasil com entonação feminina natural, humana, calma e fluidez conversacional: ${sentence}`,
+                text: `Leia o texto a seguir em português do Brasil com entonação feminina natural, humana, calma e fluidez conversacional: ${speechText}`,
               },
             ],
           },
@@ -313,22 +300,7 @@ async function fetchSentenceWav(
     });
 
     if (!res.ok) {
-      const rawBody = await res.text().catch(() => '');
-      let detail = `HTTP ${res.status}`;
-      try {
-        const parsed = JSON.parse(rawBody) as {
-          error?: { status?: string; message?: string };
-        };
-        if (parsed?.error?.status || parsed?.error?.message) {
-          detail = `HTTP ${res.status} (${[parsed.error.status, parsed.error.message]
-            .filter(Boolean)
-            .join(' — ')
-            .slice(0, 140)})`;
-        }
-      } catch {
-        // mantém status
-      }
-      return { blob: null, errorDetail: detail };
+      return { blob: null, status: res.status, errorDetail: `HTTP ${res.status}` };
     }
 
     const json = (await res.json()) as {
@@ -343,7 +315,7 @@ async function fetchSentenceWav(
 
     const inline = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
     if (!inline?.data) {
-      return { blob: null, errorDetail: 'API TTS não retornou áudio' };
+      return { blob: null, errorDetail: 'API TTS sem áudio' };
     }
 
     const mime = (inline.mimeType || '').toLowerCase();
@@ -365,17 +337,12 @@ async function fetchSentenceWav(
   }
 }
 
-function playWavBlob(
-  blob: Blob,
-  token: number,
-  onPlaying?: () => void
-): Promise<boolean> {
+function playWavBlob(blob: Blob, token: number, onPlaying?: () => void): Promise<boolean> {
   return new Promise((resolve) => {
     if (token !== speechCancelToken) {
       resolve(false);
       return;
     }
-
     if (activeAudioUrl) {
       try {
         URL.revokeObjectURL(activeAudioUrl);
@@ -384,7 +351,6 @@ function playWavBlob(
       }
       activeAudioUrl = null;
     }
-
     const url = URL.createObjectURL(blob);
     activeAudioUrl = url;
     const audio = sharedAudioEl || new Audio();
@@ -429,8 +395,35 @@ function playWavBlob(
   });
 }
 
+function speakOfflineSystem(speechText: string, token: number, notifyStart: () => void): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    notifyStart();
+    return;
+  }
+  const voice = selectFemalePtBrVoice();
+  const utter = new SpeechSynthesisUtterance(speechText);
+  utter.lang = 'pt-BR';
+  utter.rate = 1.04;
+  utter.pitch = 1.02;
+  if (voice) utter.voice = voice;
+  let started = false;
+  const done = () => {
+    if (!started) {
+      started = true;
+      notifyStart();
+    }
+  };
+  utter.onstart = done;
+  utter.onerror = done;
+  window.setTimeout(() => {
+    if (token === speechCancelToken) done();
+  }, 450);
+  window.speechSynthesis.speak(utter);
+}
+
 /**
- * Sintetiza e reproduz a fala da Inteligência Meridian com pipeline paralelo por primeira sentença
+ * Sintetiza e reproduz a fala com no máximo 1 chamada única ao Gemini TTS (≤280 chars),
+ * fallback neural local ilimitado via kokoro-js (pf_dora) em caso de 429/offline,
  * e sincronia exata texto-voz via options.onAudioStart.
  */
 export async function speakMeridianNeural(
@@ -457,59 +450,66 @@ export async function speakMeridianNeural(
     return { usedNeural: false };
   }
 
+  const speechText = summarizeForSpeech(clean, MAX_SPEECH_CHARS);
   stopMeridianVoice();
   const token = speechCancelToken;
   const mode = opts.overrideMode ?? getSavedNeuralVoiceMode();
   const cleanKey = sanitizeGeminiApiKey(apiKey || '');
-  const sentences = splitIntoSentences(clean);
 
+  // 1. Modo offline explícito do aparelho
   if (mode === 'offline') {
-    speakOfflineBySentences(sentences, token, notifyStart);
+    speakOfflineSystem(speechText, token, notifyStart);
     return { usedNeural: false };
   }
 
-  if (!cleanKey) {
-    speakOfflineBySentences(sentences, token, notifyStart);
-    return {
-      usedNeural: false,
-      fallbackReason: 'Chave da API Gemini não configurada (usando voz local offline).',
-    };
+  // 2. Voz Neural Offline Dora (kokoro-js pf_dora) selecionada diretamente
+  if (mode === 'Dora') {
+    const doraBlob = await synthesizeWithKokoroDora(speechText);
+    if (token !== speechCancelToken) {
+      notifyStart();
+      return { usedNeural: false };
+    }
+    if (doraBlob) {
+      const played = await playWavBlob(doraBlob, token, notifyStart);
+      notifyStart();
+      return { usedNeural: played };
+    }
+    speakOfflineSystem(speechText, token, notifyStart);
+    return { usedNeural: false };
   }
 
-  // Dispara a síntese da 1ª frase e pré-carrega as frases seguintes em paralelo
-  const pendingFetches = sentences.map((s) => fetchSentenceWav(s, mode, cleanKey));
+  // 3. Gemini TTS (1 chamada única, ≤280 chars)
+  let geminiError: string | undefined;
+  if (cleanKey) {
+    const res = await fetchSingleGeminiWav(speechText, mode, cleanKey);
+    if (token !== speechCancelToken) {
+      notifyStart();
+      return { usedNeural: false };
+    }
+    if (res.blob) {
+      const played = await playWavBlob(res.blob, token, notifyStart);
+      notifyStart();
+      return { usedNeural: played };
+    }
+    geminiError = res.status === 429 ? undefined : res.errorDetail;
+  }
 
-  const firstResult = await pendingFetches[0];
+  // 4. Fallback neural local silencioso e ilimitado (kokoro-js pf_dora)
+  const doraBlob = await synthesizeWithKokoroDora(speechText);
   if (token !== speechCancelToken) {
     notifyStart();
     return { usedNeural: false };
   }
-
-  if (!firstResult.blob) {
-    speakOfflineBySentences(sentences, token, notifyStart);
-    return {
-      usedNeural: false,
-      fallbackReason: `Voz neural indisponível (${firstResult.errorDetail || 'erro'}). Usando voz local offline.`,
-    };
+  if (doraBlob) {
+    const played = await playWavBlob(doraBlob, token, notifyStart);
+    notifyStart();
+    return { usedNeural: played };
   }
 
-  // Toca a 1ª frase e dispara onAudioStart no instante exato em que o áudio começa (onplaying)
-  const playedFirst = await playWavBlob(firstResult.blob, token, notifyStart);
-  notifyStart();
-
-  if (!playedFirst || token !== speechCancelToken) {
-    return { usedNeural: playedFirst };
-  }
-
-  // Encadeia as frases seguintes já pré-carregadas em paralelo, sem pausas
-  for (let i = 1; i < pendingFetches.length; i += 1) {
-    if (token !== speechCancelToken) break;
-    const nextRes = await pendingFetches[i];
-    if (token !== speechCancelToken) break;
-    if (nextRes.blob) {
-      await playWavBlob(nextRes.blob, token);
-    }
-  }
-
-  return { usedNeural: true };
+  // 5. Último recurso: voz do sistema
+  speakOfflineSystem(speechText, token, notifyStart);
+  return {
+    usedNeural: false,
+    fallbackReason: geminiError ? `Voz neural indisponível (${geminiError}).` : undefined,
+  };
 }

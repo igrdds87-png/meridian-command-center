@@ -776,9 +776,10 @@ export function SettingsPage() {
               }}
               style={{ maxWidth: 250, minHeight: 36 }}
             >
-              <option value="Aoede">Aoede — Suave e natural (Neural)</option>
-              <option value="Kore">Kore — Firme e articulada (Neural)</option>
-              <option value="Leda">Leda — Leve e expressiva (Neural)</option>
+              <option value="Aoede">Aoede — Suave e natural (Gemini Neural)</option>
+              <option value="Kore">Kore — Firme e articulada (Gemini Neural)</option>
+              <option value="Leda">Leda — Leve e expressiva (Gemini Neural)</option>
+              <option value="Dora">Dora — Voz Neural Offline (Ilimitada)</option>
               <option value="offline">Voz Local do Aparelho (Offline)</option>
             </select>
 
