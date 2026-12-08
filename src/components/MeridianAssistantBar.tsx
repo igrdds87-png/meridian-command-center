@@ -125,11 +125,17 @@ export function MeridianAssistantBar() {
 
       try {
         const apiKey = data.userPreferences.geminiApiKey || '';
-        const res = await askMeridianAssistant(clean, apiKey);
+        const res = await askMeridianAssistant(clean, apiKey, {
+          onProgress: (msg) => setVoiceProgress(msg),
+        });
         setInput('');
         // Exibe o texto imediatamente na tela (nunca trava esperando rede de áudio)
         setSyncingVoice(false);
+        setVoiceProgress('');
         setReplyText(res.reply);
+        if (res.fallbackNotice) {
+          setVoiceNotice(res.fallbackNotice);
+        }
 
         if (!mutedSpeech) {
           setVoiceNotice('');

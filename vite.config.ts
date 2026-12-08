@@ -7,6 +7,9 @@ export default defineConfig(({ command }) => {
 
   return {
     base,
+    worker: {
+      format: 'es',
+    },
     plugins: [
       react(),
       VitePWA({

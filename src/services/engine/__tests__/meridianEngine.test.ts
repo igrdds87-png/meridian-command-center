@@ -7,6 +7,7 @@ import {
   DEFAULT_USER_PREFERENCES,
 } from '../../../database/db';
 import { runMeridianOfflineEngine, type MeridianEngineAdapter } from '../intentRouter';
+import { resolveListName } from '../listResolver';
 import { normalizeSpokenInput } from '../normalizer';
 
 const FIXED_NOW = new Date(2026, 11, 8, 19, 10, 0); // 2026-12-08 19:10 (Terça-feira)
@@ -589,5 +590,66 @@ describe('Motor Offline Determinístico — A Meridian', () => {
     expect(rem.date).toBe('2027-01-01');
     const list = state.reminderLists.find((l) => l.id === rem.listId);
     expect(list?.name).toBe('Compras de Higiene');
+  });
+
+  it('24. Blindagem Fuse.js: vincula "Compra de Higiene" e "Conta a Pagar" sem duplicar listas', () => {
+    const existing = ['Compras de Higiene', 'Contas a Pagar', 'Faculdade', 'Geral'];
+    expect(resolveListName('Compra de Higiene', existing)).toBe('Compras de Higiene');
+    expect(resolveListName('conta a pagar', existing)).toBe('Contas a Pagar');
+    expect(resolveListName('compras higiene', existing)).toBe('Compras de Higiene');
+    expect(resolveListName('Academia e Saúde', existing)).toBe('Academia e Saúde');
+  });
+
+  it('25. Execução via WebLLM JSON mockado + Fuse.js + fallback discreto quando WebGPU indisponível', async () => {
+    const { state, adapter } = createMockHarness({
+      reminderLists: [
+        { id: 'list-ch', name: 'Compras de Higiene', color: 'sage' },
+        { id: 'list-geral', name: 'Geral', color: 'graphite', isDefault: true },
+      ],
+    });
+
+    const llmRes = await runMeridianOfflineEngine(
+      'Miridia adicione um lembrete para comprar shampoo e condicionador todo dia 1 na lista compra de higiene que se repita nos outros meses',
+      {
+        now: FIXED_NOW,
+        adapter,
+        useLocalLlm: true,
+        llmRunner: async () => ({
+          parsed: {
+            acao: 'criar_lembrete',
+            dados: {
+              titulo: 'Shampoo e condicionador',
+              lista: 'Compra de Higiene',
+              valor: null,
+              dataInicio: '2027-01-01',
+              horario: null,
+              recorrencia: 'mensal',
+              diaDoMes: 1,
+              diasSemanaRecorrentes: [],
+              recorrenteContinuo: true,
+            },
+          },
+        }),
+      }
+    );
+
+    expect(llmRes.intent).toBe('create_reminder');
+    expect(state.reminderLists).toHaveLength(2); // Não duplicou "Compra de Higiene"!
+    expect(state.reminders[0].listId).toBe('list-ch');
+    expect(state.reminders[0].title).toBe('Shampoo e condicionador');
+    expect(state.reminders[0].diaDoMes).toBe(1);
+
+    // Fallback quando WebGPU está indisponível
+    const fbRes = await runMeridianOfflineEngine('quanto tenho de saldo', {
+      now: FIXED_NOW,
+      adapter,
+      useLocalLlm: true,
+      llmRunner: async () => ({
+        parsed: null,
+        fallbackNotice: 'WebGPU indisponível neste dispositivo — usando motor rápido local',
+      }),
+    });
+    expect(fbRes.intent).toBe('query_finance_summary');
+    expect(fbRes.fallbackNotice).toBe('WebGPU indisponível neste dispositivo — usando motor rápido local');
   });
 });

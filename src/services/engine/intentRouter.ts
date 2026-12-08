@@ -1,3 +1,4 @@
+import Fuse from 'fuse.js';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -31,18 +32,28 @@ import {
   addDays,
   formatBrDate,
   formatLocalDate,
+  formatLocalTime,
   formatRecurrenceSummary,
   formatWeeklyRecurrenceLabel,
   getGreetingByHour,
+  getNextMonthlyOccurrenceDate,
   getNextWeeklyOccurrenceDate,
   isDateOverdue,
+  isValidDateStr,
+  isValidTimeStr,
 } from '../../utils/dates';
 import {
   extractAgendaEntities,
   extractFinanceEntities,
   extractReminderEntities,
 } from './entityExtractor';
-import { normalizeSpokenInput, stripAccents } from './normalizer';
+import { resolveListName } from './listResolver';
+import {
+  runLocalLlmCommand,
+  type LocalLlmCommandOutput,
+  type LocalLlmInferenceResult,
+} from './localLlmService';
+import { capitalizeFirst, normalizeSpokenInput, stripAccents } from './normalizer';
 import {
   formatAgendaCreatedReply,
   formatExpenseCreatedReply,
@@ -64,6 +75,7 @@ export interface MeridianEngineResult {
   undo?: () => Promise<void>;
   intent?: string;
   data?: Record<string, unknown>;
+  fallbackNotice?: string;
 }
 
 export interface MeridianEngineAdapter {
@@ -130,27 +142,394 @@ export const defaultEngineAdapter: MeridianEngineAdapter = {
 function findBestReminderMatch(reminders: Reminder[], query: string, onlyOpen = false): Reminder | null {
   const qNorm = stripAccents(query);
   if (!qNorm) return null;
-  const tokens = qNorm.split(' ').filter((t) => t.length >= 2);
   const pool = onlyOpen ? reminders.filter((r) => !r.completed) : reminders;
+  if (pool.length === 0) return null;
 
-  let best: Reminder | null = null;
-  let bestScore = 0;
+  const exact = pool.find((r) => stripAccents(r.title) === qNorm);
+  if (exact) return exact;
 
-  for (const r of pool) {
-    const titleNorm = stripAccents(r.title);
-    if (titleNorm === qNorm) return r;
-    let score = 0;
-    if (titleNorm.includes(qNorm) || qNorm.includes(titleNorm)) score += 10;
-    for (const tok of tokens) {
-      if (titleNorm.includes(tok)) score += 3;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      best = r;
-    }
+  const indexed = pool.map((rem) => ({ rem, normTitle: stripAccents(rem.title) }));
+  const fuse = new Fuse(indexed, {
+    keys: ['normTitle'],
+    threshold: 0.4,
+    ignoreLocation: true,
+    includeScore: true,
+  });
+  const found = fuse.search(qNorm);
+  if (found.length > 0 && (found[0].score ?? 1) <= 0.4) {
+    return found[0].item.rem;
   }
 
-  return bestScore > 0 ? best : null;
+  return null;
+}
+
+const WEEKDAY_NAME_TO_NUM: Record<string, number> = {
+  domingo: 0,
+  segunda: 1,
+  terca: 2,
+  quarta: 3,
+  quinta: 4,
+  sexta: 5,
+  sabado: 6,
+};
+
+function isLikelyQueryPhrase(normalized: string): boolean {
+  return /\b(?:qual|quais|quanto|quando|onde|como|tem|atrasad|saldo|resumo|bom dia|boa tarde|boa noite|mostra|ver|lista|agenda hoje|agenda amanha|roteiro|viagem|prova|pdf|busca)\b/.test(
+    normalized
+  );
+}
+
+function buildLocalLlmSystemPrompt(
+  now: Date,
+  snapshot: MeridianSnapshot,
+  includeStateSummary: boolean
+): string {
+  const todayStr = formatLocalDate(now);
+  const tomorrowStr = addDays(todayStr, 1);
+  const timeStr = formatLocalTime(now);
+  const weekday = now.toLocaleDateString('pt-BR', { weekday: 'long' });
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const listNames = snapshot.reminderLists.map((l) => l.name);
+
+  let stateBlock = '';
+  if (includeStateSummary) {
+    const overdue = snapshot.reminders
+      .filter((r) => !r.completed && Boolean(r.date && isDateOverdue(r.date, r.time)))
+      .map((r) => r.title);
+    const todayEvts = snapshot.calendarEvents
+      .filter((e) => e.date === todayStr || e.date === tomorrowStr)
+      .map((e) => `${e.title} (${e.date}${e.startTime ? ` ${e.startTime}` : ''})`);
+    const income = getIncomeForMonth(snapshot.finance.incomeConfig, currentMonth);
+    const items = getExpensesForMonth(snapshot.finance.expenses, currentMonth, snapshot.finance.statuses);
+    const sum = calculateMonthSummary(items, income);
+    const openActs = snapshot.academicActivities
+      .filter((a) => a.status !== 'Concluído' && a.status !== 'Cancelado')
+      .slice(0, 4)
+      .map((a) => `${a.title} (${a.dueDate || a.date})`);
+    const trip = snapshot.trips[0]
+      ? `${snapshot.trips[0].title} (${snapshot.trips[0].dateRange})`
+      : 'nenhuma';
+
+    stateBlock = `\nESTADO INTERNO ATUAL (use para responder consultas):
+- Lembretes atrasados: ${JSON.stringify(overdue)}
+- Saldo previsto em ${currentMonth}: ${formatCurrency(sum.saldoPrevisto)} (pendente: ${formatCurrency(sum.totalIgorPendente)})
+- Agenda hoje/amanhã: ${JSON.stringify(todayEvts)}
+- Faculdade: ${JSON.stringify(openActs)}
+- Viagem ativa: ${trip}`;
+  }
+
+  return `Você é Meridian, assistente pessoal do Senhor Igor. Tolere erros de transcrição de voz (ex.: "Miridia"="Meridian", "lembret"="lembrete", "ou lembrete"="um lembrete", auto-correções de fala).
+Data atual: ${todayStr} (${weekday}), hora: ${timeStr}.
+Listas de lembretes existentes: ${JSON.stringify(listNames)}.${stateBlock}
+
+Retorne EXCLUSIVAMENTE um JSON válido neste formato exato:
+{
+  "acao": "criar_lembrete | concluir_lembrete | excluir_lembrete | registrar_financa | criar_evento | consultar",
+  "dados": {
+    "titulo": "Nome curto e limpo do item, SEM datas, verbos de comando ou nome da lista",
+    "lista": "Nome exato da lista solicitada (ou 'Geral' se não citada)",
+    "valor": null,
+    "dataInicio": "YYYY-MM-DD",
+    "horario": null,
+    "recorrencia": "nenhuma | diaria | semanal | mensal | anual",
+    "diaDoMes": null,
+    "diasSemanaRecorrentes": [],
+    "recorrenteContinuo": false,
+    "tipoFinanca": "despesa | receita",
+    "categoriaFinanca": "string",
+    "parcelas": 1
+  },
+  "resposta": "Confirmação curta, direta e natural tratando o usuário como Senhor Igor."
+}
+
+Exemplos:
+Entrada: "Miridia adicione um lembrete para comprar shampoo e condicionador todo dia 1 na lista compra de higiene que se repita nos outros meses"
+Saída: {"acao":"criar_lembrete","dados":{"titulo":"Shampoo e condicionador","lista":"Compras de Higiene","valor":null,"dataInicio":"2027-01-01","horario":null,"recorrencia":"mensal","diaDoMes":1,"diasSemanaRecorrentes":[],"recorrenteContinuo":true,"tipoFinanca":null,"categoriaFinanca":null,"parcelas":1},"resposta":"Adicionei Shampoo e condicionador na lista Compras de Higiene, com repetição mensal todo dia 1 a partir de 01/01/2027, Senhor Igor."}
+
+Entrada: "crie um lembrete em contas a pagar com o título compra no título Wi-Fi da Vivo de R$ 100 todo dia 10 mensal"
+Saída: {"acao":"criar_lembrete","dados":{"titulo":"Wi-Fi da Vivo","lista":"Contas a Pagar","valor":100,"dataInicio":"2026-12-10","horario":null,"recorrencia":"mensal","diaDoMes":10,"diasSemanaRecorrentes":[],"recorrenteContinuo":true,"tipoFinanca":null,"categoriaFinanca":null,"parcelas":1},"resposta":"Adicionei Wi-Fi da Vivo (R$ 100,00) na lista Contas a Pagar, com repetição mensal todo dia 10, Senhor Igor."}
+
+Entrada: "gastei 45 reais no almoço"
+Saída: {"acao":"registrar_financa","dados":{"titulo":"Almoço","lista":null,"valor":45,"dataInicio":"${todayStr}","horario":null,"recorrencia":"nenhuma","diaDoMes":null,"diasSemanaRecorrentes":[],"recorrenteContinuo":false,"tipoFinanca":"despesa","categoriaFinanca":"Alimentação","parcelas":1},"resposta":"Registrei a despesa Almoço de R$ 45,00 em Alimentação, Senhor Igor."}`;
+}
+
+async function executeLocalLlmPlan(
+  plan: LocalLlmCommandOutput,
+  snapshot: MeridianSnapshot,
+  adapter: MeridianEngineAdapter,
+  now: Date
+): Promise<MeridianEngineResult | null> {
+  const todayStr = formatLocalDate(now);
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const d = plan.dados || {};
+
+  if (plan.acao === 'criar_lembrete') {
+    const titulo = capitalizeFirst(String(d.titulo || '').trim());
+    if (!titulo) return null;
+
+    const existingNames = snapshot.reminderLists.map((l) => l.name);
+    const resolvedName = resolveListName(String(d.lista || 'Geral'), existingNames);
+    const matchedList = snapshot.reminderLists.find(
+      (l) => stripAccents(l.name) === stripAccents(resolvedName)
+    );
+
+    let listId = matchedList?.id || null;
+    let listName = matchedList?.name || resolvedName;
+    let createdNewListId: string | null = null;
+
+    if (!listId) {
+      const created = await adapter.saveReminderList(listName, 'graphite');
+      listId = created.id;
+      listName = created.name;
+      createdNewListId = created.id;
+    }
+
+    const recRaw = stripAccents(String(d.recorrencia || 'nenhuma'));
+    const recorrencia: 'nenhuma' | 'diaria' | 'semanal' | 'mensal' | 'anual' =
+      recRaw === 'mensal'
+        ? 'mensal'
+        : recRaw === 'semanal'
+          ? 'semanal'
+          : recRaw === 'diaria'
+            ? 'diaria'
+            : recRaw === 'anual'
+              ? 'anual'
+              : 'nenhuma';
+
+    const weekdayNums = Array.from(
+      new Set(
+        (Array.isArray(d.diasSemanaRecorrentes) ? d.diasSemanaRecorrentes : [])
+          .map((w) => WEEKDAY_NAME_TO_NUM[stripAccents(String(w))])
+          .filter((n): n is number => Number.isInteger(n))
+      )
+    );
+
+    const rawDia = Number(d.diaDoMes);
+    const diaDoMes =
+      Number.isInteger(rawDia) && rawDia >= 1 && rawDia <= 31 ? rawDia : undefined;
+
+    let finalDate = isValidDateStr(d.dataInicio) ? String(d.dataInicio) : '';
+    if (recorrencia === 'mensal' && diaDoMes) {
+      if (!finalDate || finalDate < todayStr) {
+        finalDate = getNextMonthlyOccurrenceDate(diaDoMes, todayStr);
+      }
+    } else if (recorrencia === 'semanal' && weekdayNums.length > 0) {
+      if (!finalDate || finalDate < todayStr) {
+        finalDate = getNextWeeklyOccurrenceDate(weekdayNums, todayStr, false);
+      }
+    } else if (!finalDate) {
+      finalDate = todayStr;
+    }
+
+    const horario = isValidTimeStr(d.horario) ? String(d.horario) : '';
+    const valorNum = typeof d.valor === 'number' && Number.isFinite(d.valor) && d.valor > 0 ? d.valor : undefined;
+
+    const ruleMap: Record<typeof recorrencia, RecurrenceRule> = {
+      nenhuma: 'Nenhuma',
+      diaria: 'Diária',
+      semanal: 'Semanal',
+      mensal: 'Mensal',
+      anual: 'Anual',
+    };
+
+    const recurrenceConfig: RecurrenceConfig =
+      recorrencia === 'mensal'
+        ? { frequency: 'monthly', ...(diaDoMes ? { dayOfMonth: diaDoMes } : {}) }
+        : recorrencia === 'semanal'
+          ? { frequency: 'weekly', weekdays: weekdayNums }
+          : recorrencia === 'diaria'
+            ? { frequency: 'daily' }
+            : recorrencia === 'anual'
+              ? { frequency: 'yearly' }
+              : { frequency: 'none' };
+
+    const recorrenteContinuo =
+      recorrencia !== 'nenhuma' && Boolean(d.recorrenteContinuo ?? true);
+
+    const saved = await adapter.saveReminder({
+      title: titulo,
+      description: valorNum ? `Valor: ${formatCurrency(valorNum)}` : '',
+      date: finalDate,
+      time: horario,
+      priority: 'Normal',
+      listId,
+      recurrence: ruleMap[recorrencia],
+      recurrenceConfig,
+      ...(diaDoMes ? { diaDoMes } : {}),
+      ...(weekdayNums.length > 0 ? { diasSemanaRecorrentes: weekdayNums } : {}),
+      ...(recorrenteContinuo ? { recorrenteContinuo: true } : {}),
+      completed: false,
+      completedAt: null,
+    });
+
+    const reply = formatReminderCreatedReply(
+      {
+        titulo,
+        lista: listName,
+        valor: valorNum,
+        dataInicio: finalDate,
+        horario: horario || undefined,
+        recorrencia,
+        diaDoMes,
+        diasSemanaRecorrentes: d.diasSemanaRecorrentes || undefined,
+        recorrenteContinuo,
+        prioridade: 'normal',
+      },
+      listName,
+      weekdayNums
+    );
+
+    return {
+      reply,
+      actionSummary: reply,
+      intent: 'create_reminder',
+      data: { reminder: saved, lista: listName, source: 'webllm' },
+      undo: async () => {
+        await adapter.deleteReminder(saved.id);
+        if (createdNewListId) {
+          await adapter.deleteReminderList(createdNewListId);
+        }
+      },
+    };
+  }
+
+  if (plan.acao === 'concluir_lembrete') {
+    const target = findBestReminderMatch(snapshot.reminders, String(d.titulo || ''), true);
+    if (!target) return null;
+    const res = await adapter.toggleReminderCompleted(target);
+    const nextPart = res.spawned?.date
+      ? ` Próxima repetição agendada para ${formatBrDate(res.spawned.date)}.`
+      : '';
+    const summary = `Lembrete "${target.title}" marcado como concluído, Senhor Igor.${nextPart}`;
+    return {
+      reply: sanitizeReplyText(summary),
+      actionSummary: summary,
+      intent: 'complete_reminder',
+      undo: async () => {
+        await adapter.saveReminder(target);
+        if (res.spawned) await adapter.deleteReminder(res.spawned.id);
+      },
+    };
+  }
+
+  if (plan.acao === 'excluir_lembrete') {
+    const target = findBestReminderMatch(snapshot.reminders, String(d.titulo || ''), false);
+    if (!target) return null;
+    await adapter.deleteReminder(target.id);
+    const summary = `Lembrete "${target.title}" removido, Senhor Igor.`;
+    return {
+      reply: sanitizeReplyText(summary),
+      actionSummary: summary,
+      intent: 'delete_reminder',
+      undo: async () => {
+        await adapter.saveReminder(target);
+      },
+    };
+  }
+
+  if (plan.acao === 'registrar_financa') {
+    const valor = Number(d.valor);
+    if (!Number.isFinite(valor) || valor <= 0) return null;
+    const prevFinance = structuredClone(snapshot.finance);
+    const descricao = capitalizeFirst(String(d.titulo || d.categoriaFinanca || 'Lançamento').trim());
+    const categoria = String(d.categoriaFinanca || 'Outros').trim();
+    const tipoFin = d.tipoFinanca === 'receita' ? 'receita' : 'despesa';
+
+    if (tipoFin === 'receita') {
+      const tipoReceita: 'salario' | 'extra' = /sal[áa]rio/i.test(descricao) ? 'salario' : 'extra';
+      const prevOverride = snapshot.finance.incomeConfig.overrides[currentMonth] || {};
+      const prevVal =
+        prevOverride[tipoReceita] ?? snapshot.finance.incomeConfig.defaults[tipoReceita] ?? 0;
+      const nextVal = tipoReceita === 'salario' ? valor : Number((prevVal + valor).toFixed(2));
+      await adapter.saveFinanceData({
+        ...snapshot.finance,
+        incomeConfig: {
+          ...snapshot.finance.incomeConfig,
+          overrides: {
+            ...snapshot.finance.incomeConfig.overrides,
+            [currentMonth]: { ...prevOverride, [tipoReceita]: nextVal },
+          },
+        },
+      });
+      const reply = formatIncomeCreatedReply(descricao, valor, tipoReceita, currentMonth);
+      return {
+        reply,
+        actionSummary: reply,
+        intent: 'create_income',
+        undo: async () => {
+          await adapter.saveFinanceData(prevFinance);
+        },
+      };
+    }
+
+    const parcelas = Math.max(1, Math.min(48, Math.trunc(Number(d.parcelas) || 1)));
+    const tipoDespesa: 'fixo' | 'cartao' = parcelas > 1 ? 'cartao' : 'fixo';
+    const valorParcela = Number((valor / parcelas).toFixed(2));
+    const dateStr = isValidDateStr(d.dataInicio) ? String(d.dataInicio) : todayStr;
+    const newExpense: FinanceExpense = {
+      id: `exp-llm-${Date.now()}`,
+      nome: descricao,
+      categoria,
+      valor: valorParcela,
+      diaVencimento: Number(dateStr.split('-')[2]) || now.getDate(),
+      responsavel: 'Igor',
+      tipo: tipoDespesa,
+      recorrente: false,
+      parcelaInicial: 1,
+      totalParcelas: parcelas,
+      mesInicio: dateStr.slice(0, 7) || currentMonth,
+      mesesExcluidos: [],
+      mesFim: null,
+    };
+    await adapter.saveFinanceData({
+      ...snapshot.finance,
+      expenses: [...snapshot.finance.expenses, newExpense],
+    });
+    const reply = formatExpenseCreatedReply(descricao, valor, parcelas, categoria, tipoDespesa);
+    return {
+      reply,
+      actionSummary: reply,
+      intent: 'create_expense',
+      undo: async () => {
+        await adapter.saveFinanceData(prevFinance);
+      },
+    };
+  }
+
+  if (plan.acao === 'criar_evento') {
+    const titulo = capitalizeFirst(String(d.titulo || 'Compromisso').trim());
+    const dateStr = isValidDateStr(d.dataInicio) ? String(d.dataInicio) : todayStr;
+    const horaInicio = isValidTimeStr(d.horario) ? String(d.horario) : '';
+    const saved = await adapter.saveCalendarEvent({
+      title: titulo,
+      description: '',
+      date: dateStr,
+      startTime: horaInicio,
+      endTime: '',
+      allDay: !horaInicio,
+      location: '',
+      category: 'Pessoal',
+      notes: '',
+    });
+    const reply = formatAgendaCreatedReply(saved.title, saved.date, saved.startTime);
+    return {
+      reply,
+      actionSummary: reply,
+      intent: 'create_agenda_event',
+      undo: async () => {
+        await adapter.deleteCalendarEvent(saved.id);
+      },
+    };
+  }
+
+  if (plan.acao === 'consultar' && plan.resposta) {
+    return {
+      reply: sanitizeReplyText(plan.resposta),
+      intent: 'llm_query',
+    };
+  }
+
+  return null;
 }
 
 function searchPdfPassages(pdfText: string, query: string): string[] {
@@ -205,7 +584,17 @@ function searchPdfPassages(pdfText: string, query: string): string[] {
 
 export async function runMeridianOfflineEngine(
   userMessage: string,
-  options?: { now?: Date; adapter?: MeridianEngineAdapter }
+  options?: {
+    now?: Date;
+    adapter?: MeridianEngineAdapter;
+    useLocalLlm?: boolean;
+    onProgress?: (statusText: string) => void;
+    llmRunner?: (
+      systemPrompt: string,
+      userMsg: string,
+      onProgress?: (status: string) => void
+    ) => Promise<LocalLlmInferenceResult>;
+  }
 ): Promise<MeridianEngineResult> {
   const now = options?.now || new Date();
   const adapter = options?.adapter || defaultEngineAdapter;
@@ -219,6 +608,52 @@ export async function runMeridianOfflineEngine(
   }
 
   const snapshot = await adapter.loadAllData();
+  let fallbackNotice: string | undefined;
+
+  // =========================================================================
+  // 0. TENTATIVA PRINCIPAL: IA NEURAL LOCAL (WEBLLM / QWEN2.5-1.5B EM WORKER)
+  // =========================================================================
+  if (options?.useLocalLlm) {
+    const runner = options.llmRunner || runLocalLlmCommand;
+    const systemPrompt = buildLocalLlmSystemPrompt(now, snapshot, isLikelyQueryPhrase(normalized));
+    const llmRes = await runner(systemPrompt, userMessage, options.onProgress);
+    if (llmRes.fallbackNotice) {
+      fallbackNotice = llmRes.fallbackNotice;
+    }
+    if (llmRes.parsed) {
+      const executed = await executeLocalLlmPlan(llmRes.parsed, snapshot, adapter, now);
+      if (executed) {
+        return {
+          ...executed,
+          ...(fallbackNotice ? { fallbackNotice } : {}),
+        };
+      }
+    }
+  }
+
+  const res = await runDeterministicBranches(
+    cleaned,
+    normalized,
+    now,
+    todayStr,
+    tomorrowStr,
+    currentMonth,
+    snapshot,
+    adapter
+  );
+  return fallbackNotice ? { ...res, fallbackNotice } : res;
+}
+
+async function runDeterministicBranches(
+  cleaned: string,
+  normalized: string,
+  now: Date,
+  todayStr: string,
+  tomorrowStr: string,
+  currentMonth: string,
+  snapshot: MeridianSnapshot,
+  adapter: MeridianEngineAdapter
+): Promise<MeridianEngineResult> {
   const listNameById = new Map(snapshot.reminderLists.map((l) => [l.id, l.name]));
 
   // =========================================================================
@@ -529,11 +964,12 @@ export async function runMeridianOfflineEngine(
     const existingListNames = snapshot.reminderLists.map((l) => l.name);
     const extracted = extractReminderEntities(cleaned, existingListNames, now);
 
-    const targetListKey = stripAccents(extracted.lista || 'Geral');
+    const resolvedListName = resolveListName(extracted.lista || 'Geral', existingListNames);
+    const targetListKey = stripAccents(resolvedListName);
     const matchedList = snapshot.reminderLists.find((l) => stripAccents(l.name) === targetListKey);
 
     let listId = matchedList?.id || null;
-    let listName = matchedList?.name || extracted.lista || 'Geral';
+    let listName = matchedList?.name || resolvedListName;
     let createdNewListId: string | null = null;
 
     if (!listId) {
