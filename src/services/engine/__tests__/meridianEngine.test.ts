@@ -6,7 +6,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_USER_PREFERENCES,
 } from '../../../database/db';
-import { extractJson } from '../groqLlmService';
+import { extractJson, pickBestGroqTextModel } from '../groqLlmService';
 import { runMeridianGroqEngine, type MeridianEngineAdapter } from '../intentRouter';
 import { resolveListName } from '../listResolver';
 
@@ -167,5 +167,22 @@ describe('Plano B: Motor Groq + Fuse.js (Fail-Fast) — A Meridian', () => {
     ).rejects.toThrow('[ERRO GROQ HTTP 401]');
 
     expect(state.finance.expenses).toHaveLength(0);
+  });
+
+  it('6. Autodescoberta Groq filtra áudio/whisper/tts/guard e prioriza llama-3.3 -> llama-4 -> qwen -> llama-3.1-8b-instant', () => {
+    const models = [
+      'whisper-large-v3',
+      'playai-tts',
+      'llama-guard-3-8b',
+      'llama-3.1-8b-instant',
+      'qwen-qwq-32b',
+      'llama-3.3-70b-versatile',
+    ];
+    expect(pickBestGroqTextModel(models)).toBe('llama-3.3-70b-versatile');
+    expect(pickBestGroqTextModel(models, 'llama-3.3-70b-versatile')).toBe('qwen-qwq-32b');
+    expect(pickBestGroqTextModel(['whisper-large-v3', 'llama-3.1-8b-instant'])).toBe(
+      'llama-3.1-8b-instant'
+    );
+    expect(pickBestGroqTextModel(['whisper-large-v3', 'playai-tts'])).toBeNull();
   });
 });

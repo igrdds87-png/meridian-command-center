@@ -148,6 +148,14 @@ export function SettingsPage() {
     try {
       const res = await testGroqApiKey(clean);
       setGroqTestResult(res);
+      if (res.ok && clean && data.userPreferences.groqApiKey !== clean) {
+        saveStoredGroqApiKey(clean);
+        await saveUserPreferences({
+          ...data.userPreferences,
+          groqApiKey: clean,
+        });
+        await refreshData();
+      }
     } finally {
       setTestingGroq(false);
     }

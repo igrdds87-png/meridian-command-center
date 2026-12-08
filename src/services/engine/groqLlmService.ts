@@ -1,8 +1,17 @@
 export const GROQ_STORAGE_KEY = 'meridian_groq_api_key';
+export const GROQ_MODEL_CACHE_KEY = 'meridian_groq_working_model';
+
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 
-const PRIMARY_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] as const;
+const NON_TEXT_MODEL_RE = /(whisper|tts|guard|orpheus|playai|embed|vision|audio)/i;
+const PREFERRED_MODEL_PATTERNS = [
+  /llama-3\.3/i,
+  /llama-4/i,
+  /qwen/i,
+  /gpt-oss/i,
+  /llama-3\.1-8b-instant/i,
+];
 
 export interface GroqLlmCommandOutput {
   acao:
@@ -43,13 +52,13 @@ export function sanitizeGroqApiKey(raw: string): string {
 }
 
 export function getStoredGroqApiKey(prefKey?: string): string {
-  const fromPref = sanitizeGroqApiKey(prefKey || '');
-  if (fromPref) return fromPref;
   try {
-    return sanitizeGroqApiKey(localStorage.getItem(GROQ_STORAGE_KEY) || '');
+    const fromStorage = sanitizeGroqApiKey(localStorage.getItem(GROQ_STORAGE_KEY) || '');
+    if (fromStorage) return fromStorage;
   } catch {
-    return '';
+    // ignora storage bloqueado
   }
+  return sanitizeGroqApiKey(prefKey || '');
 }
 
 export function saveStoredGroqApiKey(raw: string): void {
@@ -59,6 +68,14 @@ export function saveStoredGroqApiKey(raw: string): void {
     else localStorage.removeItem(GROQ_STORAGE_KEY);
   } catch {
     // ignora storage bloqueado
+  }
+}
+
+export function clearCachedGroqModel(): void {
+  try {
+    localStorage.removeItem(GROQ_MODEL_CACHE_KEY);
+  } catch {
+    // ignora
   }
 }
 
@@ -124,27 +141,80 @@ async function parseErrorMessage(res: Response): Promise<string> {
   return rawBody.slice(0, 240) || res.statusText || 'Erro desconhecido';
 }
 
-async function discoverFallbackTextModel(cleanKey: string): Promise<string | null> {
-  const res = await fetch(GROQ_MODELS_URL, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${cleanKey}`,
-    },
-  });
-  if (!res.ok) return null;
+export function pickBestGroqTextModel(modelIds: string[], excludeModel?: string): string | null {
+  const eligible = modelIds
+    .map((id) => String(id || '').trim())
+    .filter((id) => id.length > 0 && !NON_TEXT_MODEL_RE.test(id) && id !== excludeModel);
+
+  if (eligible.length === 0) return null;
+
+  for (const pattern of PREFERRED_MODEL_PATTERNS) {
+    const found = eligible.find((id) => pattern.test(id));
+    if (found) return found;
+  }
+
+  return eligible[0];
+}
+
+export async function resolveActiveGroqModel(
+  apiKey: string,
+  options?: { forceRefresh?: boolean; excludeModel?: string }
+): Promise<string> {
+  const cleanKey = sanitizeGroqApiKey(apiKey);
+  if (!cleanKey) {
+    throw new Error(
+      'Configure sua chave gratuita da Groq (console.groq.com) em Configurações para ativar o motor de comandos, Senhor Igor.'
+    );
+  }
+
+  if (!options?.forceRefresh) {
+    try {
+      const cached = (localStorage.getItem(GROQ_MODEL_CACHE_KEY) || '').trim();
+      if (cached && cached !== options?.excludeModel && !NON_TEXT_MODEL_RE.test(cached)) {
+        return cached;
+      }
+    } catch {
+      // ignora
+    }
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(GROQ_MODELS_URL, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`[ERRO GROQ REDE]: ${msg}`);
+  }
+
+  if (!res.ok) {
+    const detail = await parseErrorMessage(res);
+    throw new Error(`[ERRO GROQ HTTP ${res.status}]: ${detail}`);
+  }
 
   const json = (await res.json()) as {
     data?: Array<{ id?: string; active?: boolean }>;
   };
-  const models = Array.isArray(json?.data) ? json.data : [];
-  const candidate = models.find((m) => {
-    const id = String(m.id || '').toLowerCase();
-    if (!id) return false;
-    if (m.active === false) return false;
-    if (/(whisper|guard|tts|audio|orpheus|playai)/.test(id)) return false;
-    return true;
-  });
-  return candidate?.id || null;
+  const activeIds = (Array.isArray(json?.data) ? json.data : [])
+    .filter((m) => m && m.active !== false && typeof m.id === 'string')
+    .map((m) => String(m.id));
+
+  const chosen = pickBestGroqTextModel(activeIds, options?.excludeModel);
+  if (!chosen) {
+    throw new Error('[ERRO GROQ]: Nenhum modelo de texto ativo encontrado na sua conta Groq.');
+  }
+
+  try {
+    localStorage.setItem(GROQ_MODEL_CACHE_KEY, chosen);
+  } catch {
+    // ignora
+  }
+
+  return chosen;
 }
 
 async function callGroqWithModel(
@@ -191,76 +261,70 @@ export async function runGroqLlmCommand(
   rawApiKey: string,
   onProgress?: (statusText: string) => void
 ): Promise<GroqLlmCommandOutput> {
-  const cleanKey = sanitizeGroqApiKey(rawApiKey);
+  const cleanKey = sanitizeGroqApiKey(rawApiKey) || getStoredGroqApiKey();
   if (!cleanKey) {
     throw new Error(
       'Configure sua chave gratuita da Groq (console.groq.com) em Configurações para ativar o motor de comandos, Senhor Igor.'
     );
   }
 
-  let lastStatus = 0;
-  let lastDetail = '';
+  onProgress?.('Selecionando modelo ativo na Groq...');
+  const primaryModel = await resolveActiveGroqModel(cleanKey, { forceRefresh: false });
 
-  // 1. Cascata primária: llama-3.3-70b-versatile -> llama-3.1-8b-instant
-  for (const model of PRIMARY_MODELS) {
-    onProgress?.(`Processando via Groq (${model})...`);
-    let attempt: Awaited<ReturnType<typeof callGroqWithModel>>;
-    try {
-      attempt = await callGroqWithModel(model, systemPrompt, userMessage, cleanKey);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`[ERRO GROQ REDE]: ${msg}`);
-    }
-
-    if (attempt.ok) {
-      return parseStrictGroqJson(attempt.content);
-    }
-
-    lastStatus = attempt.status;
-    lastDetail = attempt.detail;
-
-    // 401/403 = chave inválida -> falha imediata sem tentar cascata
-    if (attempt.status === 401 || attempt.status === 403) {
-      throw new Error(`[ERRO GROQ HTTP ${attempt.status}]: ${attempt.detail}`);
-    }
-
-    // 404, 400 (modelo descontinuado) ou 429 (rate limit temporário) -> tenta próximo modelo
-    if (attempt.status !== 404 && attempt.status !== 400 && attempt.status !== 429) {
-      throw new Error(`[ERRO GROQ HTTP ${attempt.status}]: ${attempt.detail}`);
-    }
-  }
-
-  // 2. Descoberta dinâmica de modelo ativo em /openai/v1/models
-  onProgress?.('Consultando modelos ativos da Groq...');
-  let discovered: string | null = null;
+  onProgress?.(`Processando via Groq (${primaryModel})...`);
+  let firstAttempt: Awaited<ReturnType<typeof callGroqWithModel>>;
   try {
-    discovered = await discoverFallbackTextModel(cleanKey);
+    firstAttempt = await callGroqWithModel(primaryModel, systemPrompt, userMessage, cleanKey);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`[ERRO GROQ REDE]: ${msg}`);
   }
 
-  if (discovered && !(PRIMARY_MODELS as readonly string[]).includes(discovered)) {
-    onProgress?.(`Processando via Groq (${discovered})...`);
-    const retry = await callGroqWithModel(discovered, systemPrompt, userMessage, cleanKey);
-    if (retry.ok) {
-      return parseStrictGroqJson(retry.content);
-    }
-    throw new Error(`[ERRO GROQ HTTP ${retry.status}]: ${retry.detail}`);
+  if (firstAttempt.ok) {
+    return parseStrictGroqJson(firstAttempt.content);
   }
 
-  throw new Error(`[ERRO GROQ HTTP ${lastStatus || 500}]: ${lastDetail || 'Nenhum modelo disponível na Groq.'}`);
+  if (firstAttempt.status === 401 || firstAttempt.status === 403) {
+    throw new Error(`[ERRO GROQ HTTP ${firstAttempt.status}]: ${firstAttempt.detail}`);
+  }
+
+  // Se o modelo em cache falhar com 404/400/429, limpa cache e refaz autodescoberta
+  if (firstAttempt.status === 404 || firstAttempt.status === 400 || firstAttempt.status === 429) {
+    clearCachedGroqModel();
+    onProgress?.('Redescobrindo modelo ativo na Groq...');
+    const fallbackModel = await resolveActiveGroqModel(cleanKey, {
+      forceRefresh: true,
+      excludeModel: primaryModel,
+    });
+    onProgress?.(`Processando via Groq (${fallbackModel})...`);
+    let secondAttempt: Awaited<ReturnType<typeof callGroqWithModel>>;
+    try {
+      secondAttempt = await callGroqWithModel(fallbackModel, systemPrompt, userMessage, cleanKey);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`[ERRO GROQ REDE]: ${msg}`);
+    }
+    if (secondAttempt.ok) {
+      return parseStrictGroqJson(secondAttempt.content);
+    }
+    throw new Error(`[ERRO GROQ HTTP ${secondAttempt.status}]: ${secondAttempt.detail}`);
+  }
+
+  throw new Error(`[ERRO GROQ HTTP ${firstAttempt.status}]: ${firstAttempt.detail}`);
 }
 
 export async function testGroqApiKey(
   rawApiKey: string
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{ ok: boolean; message: string; model?: string }> {
   const cleanKey = sanitizeGroqApiKey(rawApiKey);
   if (!cleanKey) {
     return { ok: false, message: 'Cole sua chave gsk_... da Groq antes de testar.' };
   }
 
   try {
+    clearCachedGroqModel();
+    const model = await resolveActiveGroqModel(cleanKey, { forceRefresh: true });
+
     const res = await fetch(GROQ_CHAT_URL, {
       method: 'POST',
       headers: {
@@ -268,7 +332,7 @@ export async function testGroqApiKey(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: PRIMARY_MODELS[0],
+        model,
         messages: [{ role: 'user', content: 'Responda apenas: OK' }],
         temperature: 0,
         max_tokens: 8,
@@ -276,13 +340,19 @@ export async function testGroqApiKey(
     });
 
     if (res.ok) {
-      return { ok: true, message: `Conexão ativa com Groq (${PRIMARY_MODELS[0]})` };
+      saveStoredGroqApiKey(cleanKey);
+      return {
+        ok: true,
+        model,
+        message: `Conexão Groq validada com sucesso (modelo: ${model})`,
+      };
     }
 
     const detail = await parseErrorMessage(res);
+    clearCachedGroqModel();
     return { ok: false, message: `[ERRO GROQ HTTP ${res.status}]: ${detail}` };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, message: `[ERRO GROQ REDE]: ${msg}` };
+    return { ok: false, message: msg.startsWith('[ERRO GROQ') ? msg : `[ERRO GROQ REDE]: ${msg}` };
   }
 }
