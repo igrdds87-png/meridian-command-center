@@ -154,6 +154,21 @@ function sanitizeReminder(raw: unknown): Reminder | null {
   const recurrence = VALID_RECURRENCES.has(r.recurrence as RecurrenceRule)
     ? (r.recurrence as RecurrenceRule)
     : 'Nenhuma';
+  const rawDiaDoMes = Number(r.diaDoMes);
+  const diaDoMes =
+    Number.isInteger(rawDiaDoMes) && rawDiaDoMes >= 1 && rawDiaDoMes <= 31
+      ? rawDiaDoMes
+      : undefined;
+  const diasSemanaRecorrentes = Array.isArray(r.diasSemanaRecorrentes)
+    ? Array.from(
+        new Set(
+          r.diasSemanaRecorrentes
+            .map((d) => Math.trunc(Number(d)))
+            .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        )
+      )
+    : undefined;
+
   return {
     id,
     title,
@@ -167,6 +182,9 @@ function sanitizeReminder(raw: unknown): Reminder | null {
       r.recurrenceConfig && typeof r.recurrenceConfig === 'object'
         ? (r.recurrenceConfig as Reminder['recurrenceConfig'])
         : undefined,
+    ...(diaDoMes ? { diaDoMes } : {}),
+    ...(diasSemanaRecorrentes && diasSemanaRecorrentes.length > 0 ? { diasSemanaRecorrentes } : {}),
+    ...(typeof r.recorrenteContinuo === 'boolean' ? { recorrenteContinuo: r.recorrenteContinuo } : {}),
     completed: Boolean(r.completed),
     completedAt: isValidDateStr(r.completedAt) ? r.completedAt : null,
     createdAt: asTimestamp(r.createdAt),

@@ -232,7 +232,12 @@ export function formatRecurrenceSummary(rule: RecurrenceRule, config?: Recurrenc
   const cfg = normalizeRecurrenceConfig(rule, config);
   if (cfg.frequency === 'none') return 'Não repetir';
   if (cfg.frequency === 'daily') return 'Diariamente';
-  if (cfg.frequency === 'monthly') return 'Mensalmente';
+  if (cfg.frequency === 'monthly') {
+    if (cfg.dayOfMonth && cfg.dayOfMonth >= 1 && cfg.dayOfMonth <= 31) {
+      return `Mensal (todo dia ${cfg.dayOfMonth})`;
+    }
+    return 'Mensalmente';
+  }
   if (cfg.frequency === 'yearly') return 'Anualmente';
   if (cfg.frequency === 'weekly') {
     const days = [...new Set(cfg.weekdays || [])].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
@@ -258,7 +263,17 @@ export function computeNextRecurrenceDate(
 
   if (cfg.frequency === 'none') return null;
   if (cfg.frequency === 'daily') return addDays(currentDate, 1);
-  if (cfg.frequency === 'monthly') return addMonthsLocal(currentDate, 1);
+  if (cfg.frequency === 'monthly') {
+    if (cfg.dayOfMonth && cfg.dayOfMonth >= 1 && cfg.dayOfMonth <= 31) {
+      const dt = parseLocalDate(currentDate);
+      dt.setDate(1);
+      dt.setMonth(dt.getMonth() + 1);
+      const lastDay = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+      dt.setDate(Math.min(cfg.dayOfMonth, lastDay));
+      return formatLocalDate(dt);
+    }
+    return addMonthsLocal(currentDate, 1);
+  }
   if (cfg.frequency === 'yearly') return addYearsLocal(currentDate, 1);
 
   if (cfg.frequency === 'weekly') {
@@ -352,4 +367,37 @@ export function getNextWeeklyOccurrenceDate(
     }
   }
   return getTodayStr();
+}
+
+/**
+ * Calcula a próxima data YYYY-MM-DD para um dia do mês (1..31) >= fromDateStr.
+ * Ex.: se hoje é 2026-12-08 e dayOfMonth = 1 -> 2027-01-01; se dayOfMonth = 15 -> 2026-12-15.
+ */
+export function getNextMonthlyOccurrenceDate(dayOfMonth: number, fromDateStr?: string): string {
+  const safeDay = Math.max(1, Math.min(31, Math.trunc(dayOfMonth)));
+  const baseStr = fromDateStr && isValidDateStr(fromDateStr) ? fromDateStr : getTodayStr();
+  const base = parseLocalDate(baseStr);
+  const year = base.getFullYear();
+  const month = base.getMonth();
+
+  const lastDayCurrent = new Date(year, month + 1, 0).getDate();
+  const candidateCurrent = formatLocalDate(new Date(year, month, Math.min(safeDay, lastDayCurrent)));
+  if (candidateCurrent >= baseStr) {
+    return candidateCurrent;
+  }
+
+  const nextMonthFirst = new Date(year, month + 1, 1);
+  const lastDayNext = new Date(nextMonthFirst.getFullYear(), nextMonthFirst.getMonth() + 1, 0).getDate();
+  return formatLocalDate(
+    new Date(nextMonthFirst.getFullYear(), nextMonthFirst.getMonth(), Math.min(safeDay, lastDayNext))
+  );
+}
+
+/**
+ * Converte YYYY-MM-DD para DD/MM/YYYY.
+ */
+export function formatBrDate(dateStr: string): string {
+  if (!isValidDateStr(dateStr)) return dateStr;
+  const [y, m, d] = dateStr.split('-');
+  return `${d}/${m}/${y}`;
 }

@@ -8,7 +8,13 @@ import {
   getExpensesForMonth,
   getIncomeForMonth,
 } from '../modules/finance/financeEngine';
-import { formatWeeklyRecurrenceLabel, getTodayStr, isDateOverdue } from '../utils/dates';
+import {
+  formatBrDate,
+  formatRecurrenceSummary,
+  formatWeeklyRecurrenceLabel,
+  getTodayStr,
+  isDateOverdue,
+} from '../utils/dates';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -49,12 +55,14 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
   const today = getTodayStr();
   const currentMonth = getCurrentMonthKey();
 
-  const weekday = now.toLocaleDateString('pt-BR', { weekday: 'long' });
+  const weekdayRaw = now.toLocaleDateString('pt-BR', { weekday: 'long' });
+  const weekday = weekdayRaw.charAt(0).toUpperCase() + weekdayRaw.slice(1);
   const fullDate = now.toLocaleDateString('pt-BR', {
     day: '2-digit',
     month: 'long',
     year: 'numeric',
   });
+  const dateBr = formatBrDate(today);
   const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
   // 1. Finanças — resumo do mês atual + lista completa de contas/parcelas
@@ -155,8 +163,11 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
     concluido: r.completed,
     atrasado: !r.completed && Boolean(r.date && isDateOverdue(r.date, r.time)),
     recorrenteContinuo: Boolean(r.recorrenteContinuo),
+    diaDoMes: r.diaDoMes ?? r.recurrenceConfig?.dayOfMonth ?? null,
     diasSemanaRecorrentes: r.diasSemanaRecorrentes || [],
-    recorrenciaTexto: formatWeeklyRecurrenceLabel(r.diasSemanaRecorrentes) || r.recurrence,
+    recorrenciaTexto:
+      formatWeeklyRecurrenceLabel(r.diasSemanaRecorrentes) ||
+      formatRecurrenceSummary(r.recurrence, r.recurrenceConfig),
   }));
 
   // 4. Faculdade + PDF Acadêmico
@@ -187,7 +198,8 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
 
   const sections = [
     `=== DATA E HORA ATUAL DO SISTEMA ===`,
-    `Data ISO: ${today} | Dia da semana: ${weekday} | Data completa: ${fullDate} | Hora: ${timeStr}`,
+    `Data/hora atual: ${weekday}, ${dateBr}, ${timeStr}`,
+    `Data ISO: ${today} | Data completa: ${fullDate}`,
     ``,
     `=== FINANÇAS ===`,
     JSON.stringify(financeSummary),

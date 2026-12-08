@@ -8,7 +8,14 @@ import {
   deleteReminder,
   deleteReminderList,
 } from '../database/repositories';
-import type { CalendarEvent, FinanceExpense, Reminder } from '../database/types';
+import type {
+  CalendarEvent,
+  FinanceExpense,
+  PriorityLevel,
+  RecurrenceConfig,
+  RecurrenceRule,
+  Reminder,
+} from '../database/types';
 import {
   calculateMonthSummary,
   formatCurrency,
@@ -17,10 +24,14 @@ import {
   getIncomeForMonth,
 } from '../modules/finance/financeEngine';
 import {
+  formatBrDate,
   formatWeeklyRecurrenceLabel,
+  getNextMonthlyOccurrenceDate,
   getNextWeeklyOccurrenceDate,
   getTodayStr,
   isDateOverdue,
+  isValidDateStr,
+  isValidTimeStr,
 } from '../utils/dates';
 import { buildMeridianContext } from './meridianContextBuilder';
 
@@ -29,7 +40,7 @@ export function sanitizeGeminiApiKey(raw: string): string {
 }
 
 const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
 const MERIDIAN_BASE_SYSTEM_INSTRUCTION = `Você é Meridian, a inteligência artificial pessoal, conselheira, confidente e centro de comando do aplicativo "A Meridian", pertencente ao Senhor Igor.
 
@@ -72,10 +83,13 @@ const MERIDIAN_BASE_SYSTEM_INSTRUCTION = `Você é Meridian, a inteligência art
   * Cinema: Fã de ficção científica, contato extraterrestre e comédias de ação. Filme favorito de referência: Interestelar. Outros favoritos: A Chegada, Projeto Hail Mary, Guerra dos Mundos, No Limite do Amanhã, Distrito 9 e a franquia Johnny English. Utiliza como filtro de qualidade notas mínimas de 3.0/5 no Letterboxd e 75% no Rotten Tomatoes.
   * Perfume de referência: Zaad tradicional, de O Boticário.
 
-4. REGRA OBRIGATÓRIA DE ROTEAMENTO DE LISTAS DE LEMBRETES
-- Ao chamar a função criar_lembrete, identifique sempre a lista ou categoria exata solicitada pelo Senhor Igor (ex.: "Higiene", "Faculdade", "Contas a Pagar", "Viagem", "Pessoal") e preencha o parâmetro categoria com esse nome exato.
-- NUNCA substitua silenciosamente a lista solicitada por outra lista existente (como "Contas a Pagar" ou a primeira lista do banco). Se a lista solicitada ainda não estiver entre as listas disponíveis, informe mesmo assim o nome exato em categoria para que o sistema a crie automaticamente.
-- Se o Senhor Igor não mencionar nenhuma lista ou categoria, use "Geral".
+4. REGRAS OBRIGATÓRIAS DE EXTRAÇÃO SEMÂNTICA E ROTEAMENTO DE LEMBRETES (criar_lembrete)
+- TÍTULO CIRÚRGICO (PROIBIDO SUJAR O TÍTULO COM DATAS OU RECORRÊNCIAS): O parâmetro titulo deve conter EXCLUSIVAMENTE o nome curto e capitalizado do objeto ou tarefa, removendo verbos de comando ("adicione", "coloca", "lembra de"), expressões de tempo ("todo dia 1", "dia 15", "toda segunda"), frequência ("a cada mês", "todo mês", "que fique sempre indo") e nome da lista.
+  * Exemplo 1: "adicione desodorante todo dia 1 a cada mês, que fique sempre indo a cada mês na lista de compras de higiene" -> titulo: "Desodorante", lista: "Compras de Higiene", dataInicio: próximo dia 1 futuro em YYYY-MM-DD (ex.: se hoje é 2026-12-08 -> "2027-01-01"), recorrencia: "mensal", diaDoMes: 1, recorrenteContinuo: true.
+  * Exemplo 2: "lembra de pagar a internet dia 15 todo mês em contas a pagar" -> titulo: "Pagar a internet", lista: "Contas a Pagar", dataInicio: próximo dia 15 futuro em YYYY-MM-DD (ex.: "2026-12-15"), recorrencia: "mensal", diaDoMes: 15, recorrenteContinuo: true.
+  * Exemplo 3: "coloca lavar o cabelo toda segunda e quinta na lista higiene" -> titulo: "Lavar o cabelo", lista: "Higiene", recorrencia: "semanal", diasSemanaRecorrentes: ["segunda", "quinta"], recorrenteContinuo: true.
+- OBEDIÊNCIA ESTRITA À LISTA: Preencha o parâmetro lista com o nome exato da lista/categoria solicitada pelo Senhor Igor (capitalizado, ex.: "Compras de Higiene", "Higiene", "Faculdade", "Contas a Pagar"). NUNCA desvie silenciosamente para outra lista. Se a lista ainda não existir entre as listas disponíveis, informe o nome exato mesmo assim para que seja criada automaticamente no IndexedDB. Use "Geral" APENAS se nenhuma lista for mencionada.
+- RECORRÊNCIA E PRÓXIMA DATA VÁLIDA: Use a Data/hora atual do sistema abaixo para calcular dataInicio (YYYY-MM-DD) como a próxima ocorrência futura válida. Mapeie expressões como "a cada mês", "todo mês", "mensalmente", "que fique sempre indo a cada mês" obrigatoriamente para recorrencia: "mensal", preenchendo diaDoMes (1..31) e recorrenteContinuo: true.
 
 5. DADOS EM TEMPO REAL DO APLICATIVO
 Analise os dados financeiros, de parcelas, lembretes, listas disponíveis e de itinerário enviados abaixo pelo sistema do aplicativo para responder com precisão sobre a situação atual do Senhor Igor:`;
@@ -128,32 +142,58 @@ const FUNCTION_DECLARATIONS = [
   {
     name: 'criar_lembrete',
     description:
-      'Cria um novo lembrete na Meridian exatamente na lista/categoria solicitada (criando a lista automaticamente se não existir), com suporte a repetição semanal contínua em múltiplos dias da semana (ex.: toda quarta e domingo).',
+      'Cria um novo lembrete estruturado na Meridian exatamente na lista solicitada (criando a lista automaticamente no IndexedDB se não existir), com suporte a recorrência diária, semanal, mensal (com diaDoMes) ou anual contínua.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        titulo: { type: 'STRING', description: 'Título limpo do lembrete (ex.: Lavar o rosto)' },
-        categoria: {
+        titulo: {
           type: 'STRING',
           description:
-            'Nome exato da lista ou categoria solicitada pelo usuário (ex.: Higiene, Faculdade, Contas a Pagar, Viagem). Se o usuário não mencionar lista, informe "Geral". Nunca substitua por outra lista.',
+            'Nome curto, limpo e capitalizado do item ou tarefa, SEM datas, horários, preposições temporais ("todo dia", "a cada mês") ou nome da lista (ex.: "Desodorante", "Pagar a internet", "Lavar o cabelo").',
         },
-        data: { type: 'STRING', description: 'Data no formato YYYY-MM-DD (opcional se recorrente semanal)' },
-        hora: { type: 'STRING', description: 'Hora no formato HH:mm (opcional)' },
-        prioridade: { type: 'STRING', enum: ['Baixa', 'Normal', 'Alta'] },
-        descricao: { type: 'STRING', description: 'Detalhes adicionais (opcional)' },
+        lista: {
+          type: 'STRING',
+          description:
+            'Nome exato da lista/categoria solicitada pelo usuário (ex.: "Compras de Higiene", "Higiene", "Contas a Pagar", "Faculdade"). Use "Geral" apenas se nenhuma lista for citada.',
+        },
+        dataInicio: {
+          type: 'STRING',
+          description:
+            'Próxima ocorrência válida no formato YYYY-MM-DD calculada a partir da data atual (ex.: se hoje é 2026-12-08 e pedido é "todo dia 1", usar "2027-01-01"; se "dia 15", usar "2026-12-15").',
+        },
+        horario: {
+          type: 'STRING',
+          description: 'Hora no formato HH:mm (preencher apenas se o usuário citar hora específica).',
+        },
+        recorrencia: {
+          type: 'STRING',
+          enum: ['nenhuma', 'diaria', 'semanal', 'mensal', 'anual'],
+          description:
+            'Frequência de repetição. Expressões como "a cada mês", "todo mês", "mensalmente", "que fique sempre indo a cada mês" devem ser mapeadas obrigatoriamente para "mensal".',
+        },
+        diaDoMes: {
+          type: 'INTEGER',
+          description: 'Dia do mês (1 a 31) quando recorrencia === "mensal" (ex.: 1 para todo dia 1).',
+        },
         diasSemanaRecorrentes: {
           type: 'ARRAY',
-          items: { type: 'INTEGER' },
+          items: { type: 'STRING' },
           description:
-            'Lista de dias da semana para repetição contínua: 0=Domingo, 1=Segunda, 2=Terça, 3=Quarta, 4=Quinta, 5=Sexta, 6=Sábado (ex.: [0, 3] para domingo e quarta)',
+            'Dias da semana quando recorrencia === "semanal" (ex.: ["segunda", "quinta"] ou ["quarta", "domingo"]).',
         },
         recorrenteContinuo: {
           type: 'BOOLEAN',
-          description: 'true quando o lembrete se repete continuamente sem data de término',
+          description:
+            'true sempre que houver recorrência contínua ("sempre", "todo mês", "toda semana", "a cada mês").',
         },
+        prioridade: {
+          type: 'STRING',
+          enum: ['baixa', 'normal', 'alta'],
+          description: 'Prioridade do lembrete (padrão: "normal").',
+        },
+        descricao: { type: 'STRING', description: 'Detalhes adicionais (opcional).' },
       },
-      required: ['titulo'],
+      required: ['titulo', 'lista'],
     },
   },
   {
@@ -299,19 +339,36 @@ async function executeFunctionCall(
 
   if (name === 'criar_lembrete') {
     const nowTs = Date.now();
-    const normalizeListName = (raw: string): string =>
+    const today = getTodayStr();
+    const normalizeText = (raw: string): string =>
       raw
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
         .trim();
 
-    const requestedListRaw = String(args.categoria || args.lista || '').trim();
+    const parseWeekdayToken = (token: unknown): number | null => {
+      if (typeof token === 'number' && Number.isInteger(token) && token >= 0 && token <= 6) {
+        return token;
+      }
+      const s = normalizeText(String(token ?? ''));
+      if (/^[0-6]$/.test(s)) return Number(s);
+      if (s.startsWith('dom')) return 0;
+      if (s.startsWith('seg')) return 1;
+      if (s.startsWith('ter')) return 2;
+      if (s.startsWith('qua')) return 3;
+      if (s.startsWith('qui')) return 4;
+      if (s.startsWith('sex')) return 5;
+      if (s.startsWith('sab')) return 6;
+      return null;
+    };
+
+    const requestedListRaw = String(args.lista || args.categoria || '').trim();
     const targetListName = requestedListRaw || 'Geral';
-    const targetListKey = normalizeListName(targetListName);
+    const targetListKey = normalizeText(targetListName);
 
     let resolvedList = snapshot.reminderLists.find(
-      (l) => normalizeListName(l.name) === targetListKey
+      (l) => normalizeText(l.name) === targetListKey
     );
     let createdNewList = false;
 
@@ -320,53 +377,140 @@ async function executeFunctionCall(
       createdNewList = true;
     }
 
-    const rawDays = Array.isArray(args.diasSemanaRecorrentes)
-      ? Array.from(
-          new Set(
-            args.diasSemanaRecorrentes
-              .map((d) => Math.trunc(Number(d)))
-              .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-          )
-        )
-      : [];
-    const isWeeklyRecurring = rawDays.length > 0;
-    const computedDate = isWeeklyRecurring
-      ? getNextWeeklyOccurrenceDate(rawDays, getTodayStr(), false)
-      : typeof args.data === 'string'
-        ? args.data
-        : '';
+    const rawTitle = String(args.titulo || 'Lembrete')
+      .replace(/[.\s]+$/, '')
+      .trim();
+    const cleanTitle = rawTitle
+      ? rawTitle.charAt(0).toUpperCase() + rawTitle.slice(1)
+      : 'Lembrete';
+
+    const rawDaysInput = Array.isArray(args.diasSemanaRecorrentes)
+      ? args.diasSemanaRecorrentes
+      : Array.isArray(args.diasSemana)
+        ? args.diasSemana
+        : [];
+    const rawDays = Array.from(
+      new Set(
+        rawDaysInput
+          .map(parseWeekdayToken)
+          .filter((d): d is number => d !== null)
+      )
+    );
+
+    const recKey = normalizeText(String(args.recorrencia || 'nenhuma'));
+    let normalizedRec: 'nenhuma' | 'diaria' | 'semanal' | 'mensal' | 'anual' = 'nenhuma';
+    if (recKey === 'mensal' || recKey === 'monthly') normalizedRec = 'mensal';
+    else if (recKey === 'semanal' || recKey === 'weekly' || rawDays.length > 0) normalizedRec = 'semanal';
+    else if (recKey === 'diaria' || recKey === 'diario' || recKey === 'daily') normalizedRec = 'diaria';
+    else if (recKey === 'anual' || recKey === 'yearly') normalizedRec = 'anual';
+
+    const rawDateArg =
+      typeof args.dataInicio === 'string'
+        ? args.dataInicio.trim()
+        : typeof args.data === 'string'
+          ? args.data.trim()
+          : '';
+    const validArgDate = isValidDateStr(rawDateArg) ? rawDateArg : '';
+
+    const rawDiaDoMes = Number(args.diaDoMes);
+    let diaDoMes: number | undefined =
+      Number.isInteger(rawDiaDoMes) && rawDiaDoMes >= 1 && rawDiaDoMes <= 31
+        ? rawDiaDoMes
+        : undefined;
+
+    if (normalizedRec === 'mensal' && !diaDoMes && validArgDate) {
+      diaDoMes = Number(validArgDate.split('-')[2]) || undefined;
+    }
+
+    let computedDate = validArgDate;
+    if (normalizedRec === 'mensal') {
+      if (diaDoMes) {
+        computedDate =
+          validArgDate && validArgDate >= today
+            ? validArgDate
+            : getNextMonthlyOccurrenceDate(diaDoMes, today);
+      } else if (!computedDate) {
+        computedDate = today;
+        diaDoMes = Number(today.split('-')[2]) || 1;
+      }
+    } else if (normalizedRec === 'semanal' && rawDays.length > 0) {
+      computedDate =
+        validArgDate && validArgDate >= today
+          ? validArgDate
+          : getNextWeeklyOccurrenceDate(rawDays, today, false);
+    } else if ((normalizedRec === 'diaria' || normalizedRec === 'anual') && !computedDate) {
+      computedDate = today;
+    }
+
+    const rawTime = String(args.horario || args.hora || '').trim();
+    const timeStr = isValidTimeStr(rawTime) ? rawTime : '';
+
+    const prioKey = normalizeText(String(args.prioridade || 'normal'));
+    const priority: PriorityLevel =
+      prioKey === 'alta' ? 'Alta' : prioKey === 'baixa' ? 'Baixa' : 'Normal';
+
+    const recurrenceRuleMap: Record<typeof normalizedRec, RecurrenceRule> = {
+      nenhuma: 'Nenhuma',
+      diaria: 'Diária',
+      semanal: 'Semanal',
+      mensal: 'Mensal',
+      anual: 'Anual',
+    };
+
+    const recurrenceConfig: RecurrenceConfig =
+      normalizedRec === 'mensal'
+        ? { frequency: 'monthly', ...(diaDoMes ? { dayOfMonth: diaDoMes } : {}) }
+        : normalizedRec === 'semanal'
+          ? { frequency: 'weekly', weekdays: rawDays }
+          : normalizedRec === 'diaria'
+            ? { frequency: 'daily' }
+            : normalizedRec === 'anual'
+              ? { frequency: 'yearly' }
+              : { frequency: 'none' };
+
+    const isContinuous =
+      normalizedRec !== 'nenhuma' && Boolean(args.recorrenteContinuo ?? true);
 
     const newRem: Reminder = {
       id: `rem-ai-${nowTs}`,
-      title: String(args.titulo || 'Lembrete').trim(),
+      title: cleanTitle,
       description: String(args.descricao || '').trim(),
       date: computedDate,
-      time: typeof args.hora === 'string' ? args.hora : '',
-      priority:
-        args.prioridade === 'Alta' || args.prioridade === 'Baixa' ? args.prioridade : 'Normal',
+      time: timeStr,
+      priority,
       listId: resolvedList.id,
-      recurrence: isWeeklyRecurring ? 'Semanal' : 'Nenhuma',
-      ...(isWeeklyRecurring
-        ? {
-            recurrenceConfig: { frequency: 'weekly' as const, weekdays: rawDays },
-            diasSemanaRecorrentes: rawDays,
-            recorrenteContinuo: Boolean(args.recorrenteContinuo ?? true),
-          }
-        : {}),
+      recurrence: recurrenceRuleMap[normalizedRec],
+      recurrenceConfig,
+      ...(diaDoMes ? { diaDoMes } : {}),
+      ...(rawDays.length > 0 ? { diasSemanaRecorrentes: rawDays } : {}),
+      ...(isContinuous ? { recorrenteContinuo: true } : {}),
       completed: false,
       completedAt: null,
       createdAt: nowTs,
       updatedAt: nowTs,
     };
+
     await saveReminder(newRem);
-    const recLabel = formatWeeklyRecurrenceLabel(rawDays);
-    const listSuffix = createdNewList
-      ? `na nova lista ${resolvedList.name}`
-      : `na lista ${resolvedList.name}`;
+
+    const timePart = timeStr ? ` às ${timeStr}` : '';
+    const dateBr = computedDate ? formatBrDate(computedDate) : '';
+    let summary: string;
+
+    if (normalizedRec === 'mensal') {
+      summary = `Adicionei "${newRem.title}" na lista ${resolvedList.name}, com repetição mensal todo dia ${diaDoMes}${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`;
+    } else if (normalizedRec === 'semanal') {
+      const recLabel = formatWeeklyRecurrenceLabel(rawDays) || 'semanal';
+      summary = `Adicionei "${newRem.title}" na lista ${resolvedList.name}, com repetição semanal (${recLabel})${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`;
+    } else if (normalizedRec === 'diaria') {
+      summary = `Adicionei "${newRem.title}" na lista ${resolvedList.name}, com repetição diária${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`;
+    } else if (normalizedRec === 'anual') {
+      summary = `Adicionei "${newRem.title}" na lista ${resolvedList.name}, com repetição anual${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`;
+    } else {
+      summary = `Adicionei "${newRem.title}" na lista ${resolvedList.name}${dateBr ? ` para ${dateBr}` : ''}${timePart}, Senhor Igor.`;
+    }
+
     return {
-      summary: isWeeklyRecurring
-        ? `Lembrete recorrente "${newRem.title}" adicionado ${listSuffix} (${recLabel}${newRem.time ? ` às ${newRem.time}` : ''}), Senhor Igor. Próxima ocorrência em ${computedDate}.`
-        : `Lembrete "${newRem.title}" adicionado ${listSuffix}${newRem.date ? ` para ${newRem.date}` : ''}, Senhor Igor.`,
+      summary,
       undo: async () => {
         await deleteReminder(newRem.id);
         if (createdNewList && resolvedList) {
@@ -511,7 +655,7 @@ export async function testGeminiApiKey(
     });
 
     if (res.ok) {
-      return { ok: true, message: 'Conexão ativa com Gemini 3.5 Flash Lite' };
+      return { ok: true, message: 'Conexão ativa com Gemini 2.5 Flash' };
     }
 
     const rawBody = await res.text().catch(() => '');
@@ -565,7 +709,7 @@ export async function askMeridianAssistant(
         contents: [{ role: 'user', parts: [{ text: userMessage }] }],
         tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
         generationConfig: {
-          temperature: 0.55,
+          temperature: 0.1,
         },
       }),
     });

@@ -13,6 +13,7 @@ export type RecurrenceFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yea
 export interface RecurrenceConfig {
   frequency: RecurrenceFrequency;
   weekdays?: number[]; // 0=Dom .. 6=Sáb (para frequency === 'weekly')
+  dayOfMonth?: number; // 1..31 (para frequency === 'monthly')
   interval?: number; // >= 1 (para frequency === 'custom')
   unit?: 'days' | 'weeks'; // para frequency === 'custom'
 }
@@ -36,6 +37,7 @@ export interface Reminder {
   listId: string;
   recurrence: RecurrenceRule;
   recurrenceConfig?: RecurrenceConfig;
+  diaDoMes?: number;
   diasSemanaRecorrentes?: number[];
   recorrenteContinuo?: boolean;
   completed: boolean;
