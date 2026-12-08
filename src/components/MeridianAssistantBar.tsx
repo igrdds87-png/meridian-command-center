@@ -133,9 +133,6 @@ export function MeridianAssistantBar() {
         setSyncingVoice(false);
         setVoiceProgress('');
         setReplyText(res.reply);
-        if (res.fallbackNotice) {
-          setVoiceNotice(res.fallbackNotice);
-        }
 
         if (!mutedSpeech) {
           setVoiceNotice('');
@@ -168,8 +165,10 @@ export function MeridianAssistantBar() {
         }
       } catch (err) {
         setSyncingVoice(false);
+        setVoiceProgress('');
+        setReplyText('');
         setErrorText(
-          err instanceof Error ? err.message : 'Não foi possível consultar a Inteligência Meridian.'
+          err instanceof Error ? err.message : '[ERRO WEBLLM]: Falha desconhecida ao processar comando.'
         );
       } finally {
         setThinking(false);

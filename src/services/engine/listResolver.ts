@@ -1,11 +1,45 @@
 import Fuse from 'fuse.js';
-import { stripAccents, titleCaseListName } from './normalizer';
 
-/**
- * Blindagem de listas com Fuse.js (fim das listas duplicadas):
- * Normaliza acentos/maiúsculas e faz busca aproximada (threshold: 0.35)
- * contra as listas existentes no IndexedDB antes de permitir criar uma nova.
- */
+export function stripAccents(text: string): string {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const LOWERCASE_PARTICLES = new Set([
+  'de',
+  'da',
+  'do',
+  'das',
+  'dos',
+  'a',
+  'o',
+  'as',
+  'os',
+  'e',
+  'em',
+  'para',
+  'por',
+  'com',
+]);
+
+function titleCaseListName(text: string): string {
+  return String(text || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (idx > 0 && LOWERCASE_PARTICLES.has(lower)) return lower;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
 function compactListKey(text: string): string {
   return stripAccents(text)
     .split(/\s+/)
@@ -13,6 +47,11 @@ function compactListKey(text: string): string {
     .join(' ');
 }
 
+/**
+ * Blindagem de listas com Fuse.js (fim das listas duplicadas):
+ * Normaliza acentos/maiúsculas e faz busca aproximada (threshold: 0.35)
+ * contra as listas existentes no IndexedDB antes de permitir criar uma nova.
+ */
 export function resolveListName(requestedName: string, existingLists: string[]): string {
   const cleanRaw = String(requestedName || '')
     .replace(/\s+/g, ' ')
@@ -26,13 +65,11 @@ export function resolveListName(requestedName: string, existingLists: string[]):
   const normalizedQuery = stripAccents(cleanRaw);
   const compactQuery = compactListKey(cleanRaw);
 
-  // 1. Correspondência exata normalizada (com ou sem preposições)
   const exact = existingLists.find(
     (l) => stripAccents(l) === normalizedQuery || (compactQuery && compactListKey(l) === compactQuery)
   );
   if (exact) return exact;
 
-  // 2. Correspondência aproximada via Fuse.js (ex.: "Compra de Higiene" -> "Compras de Higiene")
   if (existingLists.length > 0) {
     const indexed = existingLists.map((original) => ({
       original,
@@ -53,6 +90,5 @@ export function resolveListName(requestedName: string, existingLists: string[]):
     }
   }
 
-  // 3. Nenhuma lista parecida encontrada -> formata nome limpo para criação
   return titleCaseListName(cleanRaw);
 }

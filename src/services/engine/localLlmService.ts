@@ -4,7 +4,8 @@ import {
   type MLCEngineInterface,
 } from '@mlc-ai/web-llm';
 
-export const MERIDIAN_LOCAL_LLM_MODEL = 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
+export const WEBLLM_MODEL_F16 = 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
+export const WEBLLM_MODEL_F32 = 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC';
 
 export interface LocalLlmCommandOutput {
   acao:
@@ -31,29 +32,22 @@ export interface LocalLlmCommandOutput {
   resposta?: string;
 }
 
-export interface LocalLlmInferenceResult {
-  parsed: LocalLlmCommandOutput | null;
-  fallbackNotice?: string;
-}
-
 let engineInstance: MLCEngineInterface | null = null;
 let engineInitPromise: Promise<MLCEngineInterface> | null = null;
-let webGpuFailedReason: string | null = null;
+let activeModelId: string | null = null;
 
-export function hasWebGpuSupport(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  const nav = navigator as Navigator & { gpu?: { requestAdapter?: () => Promise<unknown> } };
-  return Boolean(nav.gpu && typeof nav.gpu.requestAdapter === 'function');
+function formatWebLlmError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.startsWith('[ERRO WEBLLM]:')) return new Error(raw);
+  return new Error(`[ERRO WEBLLM]: ${raw}`);
 }
 
-function formatProgressMessage(report: InitProgressReport): string {
-  const raw = String(report.text || '');
+function formatProgressMessage(report: InitProgressReport, modelTag: string): string {
   const pct = Math.max(0, Math.min(100, Math.round((report.progress || 0) * 100)));
-
-  if (/loading\s+model\s+from\s+cache|finish\s+loading|compiling|shader|gpu/i.test(raw) || pct >= 99) {
-    return 'Carregando IA local na GPU...';
-  }
-  return `Baixando cérebro offline (${pct}%) — ocorre apenas uma vez...`;
+  const detail = String(report.text || '').trim();
+  return detail
+    ? `Inicializando WebLLM (${modelTag}): ${pct}% — ${detail}`
+    : `Inicializando WebLLM (${modelTag}): ${pct}%`;
 }
 
 async function getOrInitLocalLlmEngine(
@@ -63,21 +57,39 @@ async function getOrInitLocalLlmEngine(
   if (engineInitPromise) return engineInitPromise;
 
   engineInitPromise = (async () => {
-    const nav = navigator as Navigator & { gpu?: { requestAdapter?: () => Promise<unknown> } };
-    const adapter = await nav.gpu?.requestAdapter?.();
-    if (!adapter) {
-      throw new Error('Adaptador WebGPU indisponível');
+    if (typeof navigator === 'undefined') {
+      throw new Error('WebGPU não suportado ou desativado neste navegador.');
     }
 
-    onProgress?.('Baixando cérebro offline (0%) — ocorre apenas uma vez...');
+    const gpu = (
+      navigator as unknown as {
+        gpu?: { requestAdapter: () => Promise<{ features?: { has: (f: string) => boolean } } | null> };
+      }
+    ).gpu;
+
+    if (!gpu || typeof gpu.requestAdapter !== 'function') {
+      throw new Error('WebGPU não suportado ou desativado neste navegador.');
+    }
+
+    const adapter = await gpu.requestAdapter();
+    if (!adapter) {
+      throw new Error('Nenhum adaptador WebGPU encontrado.');
+    }
+
+    const hasF16 = Boolean(adapter.features?.has('shader-f16'));
+    const selectedModel = hasF16 ? WEBLLM_MODEL_F16 : WEBLLM_MODEL_F32;
+    const modelTag = hasF16 ? 'Qwen2.5-1.5B f16' : 'Qwen2.5-1.5B f32';
+    activeModelId = selectedModel;
+
+    onProgress?.(`Inicializando WebLLM (${modelTag}): 0% — Preparando Worker...`);
 
     const worker = new Worker(new URL('./webLlmWorker.ts', import.meta.url), {
       type: 'module',
     });
 
-    const engine = await CreateWebWorkerMLCEngine(worker, MERIDIAN_LOCAL_LLM_MODEL, {
+    const engine = await CreateWebWorkerMLCEngine(worker, selectedModel, {
       initProgressCallback: (report) => {
-        onProgress?.(formatProgressMessage(report));
+        onProgress?.(formatProgressMessage(report, modelTag));
       },
     });
 
@@ -89,63 +101,71 @@ async function getOrInitLocalLlmEngine(
     return await engineInitPromise;
   } catch (err) {
     engineInitPromise = null;
-    throw err;
+    activeModelId = null;
+    throw formatWebLlmError(err);
   }
 }
 
-function safeParseJsonObject(raw: string): LocalLlmCommandOutput | null {
+const VALID_ACTIONS = new Set<LocalLlmCommandOutput['acao']>([
+  'criar_lembrete',
+  'concluir_lembrete',
+  'excluir_lembrete',
+  'registrar_financa',
+  'criar_evento',
+  'consultar',
+]);
+
+function parseStrictJsonOutput(raw: string): LocalLlmCommandOutput {
   const trimmed = String(raw || '').trim();
-  if (!trimmed) return null;
-
-  const tryParse = (candidate: string): LocalLlmCommandOutput | null => {
-    try {
-      const obj = JSON.parse(candidate) as Partial<LocalLlmCommandOutput>;
-      if (obj && typeof obj === 'object' && typeof obj.acao === 'string') {
-        return {
-          acao: obj.acao as LocalLlmCommandOutput['acao'],
-          dados: (obj.dados && typeof obj.dados === 'object' ? obj.dados : {}) as LocalLlmCommandOutput['dados'],
-          resposta: typeof obj.resposta === 'string' ? obj.resposta : undefined,
-        };
-      }
-    } catch {
-      // ignora
-    }
-    return null;
-  };
-
-  const direct = tryParse(trimmed);
-  if (direct) return direct;
-
-  const firstBrace = trimmed.indexOf('{');
-  const lastBrace = trimmed.lastIndexOf('}');
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    return tryParse(trimmed.slice(firstBrace, lastBrace + 1));
+  if (!trimmed) {
+    throw new Error('O modelo retornou uma resposta vazia.');
   }
-  return null;
+
+  let candidate = trimmed;
+  if (!candidate.startsWith('{')) {
+    const first = candidate.indexOf('{');
+    const last = candidate.lastIndexOf('}');
+    if (first >= 0 && last > first) {
+      candidate = candidate.slice(first, last + 1);
+    }
+  }
+
+  let obj: unknown;
+  try {
+    obj = JSON.parse(candidate);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`JSON inválido retornado pelo modelo (${msg}): ${trimmed.slice(0, 180)}`);
+  }
+
+  if (!obj || typeof obj !== 'object') {
+    throw new Error('Estrutura JSON inválida retornada pelo modelo.');
+  }
+
+  const parsed = obj as Partial<LocalLlmCommandOutput>;
+  if (!parsed.acao || !VALID_ACTIONS.has(parsed.acao)) {
+    throw new Error(`Ação inválida ou ausente no JSON retornado: "${String(parsed.acao || '')}".`);
+  }
+
+  return {
+    acao: parsed.acao,
+    dados: (parsed.dados && typeof parsed.dados === 'object' ? parsed.dados : {}) as LocalLlmCommandOutput['dados'],
+    resposta: typeof parsed.resposta === 'string' ? parsed.resposta : undefined,
+  };
+}
+
+export function getActiveWebLlmModelId(): string | null {
+  return activeModelId;
 }
 
 export async function runLocalLlmCommand(
   systemPrompt: string,
   userMessage: string,
   onProgress?: (statusText: string) => void
-): Promise<LocalLlmInferenceResult> {
-  if (!hasWebGpuSupport()) {
-    return {
-      parsed: null,
-      fallbackNotice: 'WebGPU indisponível neste dispositivo — usando motor rápido local',
-    };
-  }
-
-  if (webGpuFailedReason) {
-    return {
-      parsed: null,
-      fallbackNotice: webGpuFailedReason,
-    };
-  }
-
+): Promise<LocalLlmCommandOutput> {
   try {
     const engine = await getOrInitLocalLlmEngine(onProgress);
-    onProgress?.('Processando na IA local...');
+    onProgress?.('Processando comando na IA local (WebLLM)...');
 
     const completion = await engine.chat.completions.create({
       messages: [
@@ -158,13 +178,8 @@ export async function runLocalLlmCommand(
     });
 
     const content = completion.choices?.[0]?.message?.content || '';
-    const parsed = safeParseJsonObject(content);
-    return { parsed };
-  } catch {
-    webGpuFailedReason = 'WebGPU indisponível neste dispositivo — usando motor rápido local';
-    return {
-      parsed: null,
-      fallbackNotice: webGpuFailedReason,
-    };
+    return parseStrictJsonOutput(content);
+  } catch (err) {
+    throw formatWebLlmError(err);
   }
 }
