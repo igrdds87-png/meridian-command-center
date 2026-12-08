@@ -36,8 +36,11 @@ let playbackToken = 0;
 let voiceCacheDbPromise: Promise<IDBPDatabase> | null = null;
 
 type KokoroInstance = {
+  voices?: Record<string, unknown>;
   generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
 };
+
+const KOKORO_INSTALLED_VERSION = '1.2.1';
 
 let kokoroReadyInstance: KokoroInstance | null = null;
 let kokoroLoadingPromise: Promise<KokoroInstance> | null = null;
@@ -282,6 +285,26 @@ async function ensureKokoroDoraLoaded(): Promise<KokoroInstance> {
   return kokoroLoadingPromise;
 }
 
+async function clearLegacyKokoroCaches(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    const names = await caches.keys();
+    for (const name of names) {
+      if (name.toLowerCase().includes('transformers')) {
+        const cache = await caches.open(name);
+        const reqs = await cache.keys();
+        for (const req of reqs) {
+          if (req.url.includes('v0.19') || req.url.includes('Kokoro-82M-ONNX')) {
+            await cache.delete(req);
+          }
+        }
+      }
+    }
+  } catch {
+    // ignora
+  }
+}
+
 async function synthesizeWithKokoroDora(
   cleanText: string
 ): Promise<{ blob: Blob | null; errorDetail?: string }> {
@@ -290,7 +313,16 @@ async function synthesizeWithKokoroDora(
   if (cached) return { blob: cached };
 
   try {
+    await clearLegacyKokoroCaches();
     const tts = await ensureKokoroDoraLoaded();
+    const availableVoices = tts.voices ? Object.keys(tts.voices) : [];
+    if (!availableVoices.includes('pf_dora')) {
+      return {
+        blob: null,
+        errorDetail: `kokoro-js v${KOKORO_INSTALLED_VERSION} (versão mais recente no npm) não inclui a voz portuguesa "pf_dora" — apenas vozes em inglês (${availableVoices.slice(0, 5).join(', ')}...). Para voz feminina neural real em pt-BR, selecione "Aoede HD" e ative a API gratuita Cloud Text-to-Speech (1M chars/mês) no Google Cloud Console.`,
+      };
+    }
+
     notifyProgress('Sintetizando fala neural (Dora)...');
     const audio = await tts.generate(cleanText, { voice: 'pf_dora' });
     const blob = audio.toBlob();
@@ -298,7 +330,10 @@ async function synthesizeWithKokoroDora(
     return { blob };
   } catch (err) {
     const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    return { blob: null, errorDetail: `Erro ao carregar Dora Neural (kokoro-js): ${detail}` };
+    return {
+      blob: null,
+      errorDetail: `Erro ao carregar Dora Neural (kokoro-js v${KOKORO_INSTALLED_VERSION}): ${detail}`,
+    };
   }
 }
 
