@@ -572,4 +572,22 @@ describe('Motor Offline Determinístico — A Meridian', () => {
     expect(added.categoria).toBe('Contas Fixas');
     expect(added.diaVencimento).toBe(7);
   });
+
+  it('23. Imperativo + erro de microfone ("ou lembrete") + subjuntivo ("que se repita nos outros meses na mesma data")', async () => {
+    const { state, adapter } = createMockHarness();
+    const res = await runMeridianOfflineEngine(
+      'Adicione ou lembrete para comprar shampoo e condicionador e que se repita nos outros meses na mesma data na lista compras de higiene dia 1',
+      { now: FIXED_NOW, adapter }
+    );
+
+    expect(res.intent).toBe('create_reminder');
+    const rem = state.reminders[0];
+    expect(rem.title).toBe('Shampoo e condicionador');
+    expect(rem.diaDoMes).toBe(1);
+    expect(rem.recurrence).toBe('Mensal');
+    expect(rem.recorrenteContinuo).toBe(true);
+    expect(rem.date).toBe('2027-01-01');
+    const list = state.reminderLists.find((l) => l.id === rem.listId);
+    expect(list?.name).toBe('Compras de Higiene');
+  });
 });

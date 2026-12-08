@@ -143,6 +143,10 @@ export function extractReminderEntities(
   let diasSemanaRecorrentes: string[] | undefined;
 
   const mensalPatterns = [
+    /(?:e\s+)?(?:que\s+)?(?:se\s+)?repita\s+(?:nos\s+outros\s+m[eê]s(?:es)?|nos\s+pr[óo]ximos\s+m[eê]s(?:es)?|todos?\s+os?\s+m[eê]s(?:es)?|todo\s+m[eê]s|a\s+cada\s+m[eê]s|mensalmente)(?:\s+na\s+mesma\s+data)?/gi,
+    /(?:nos\s+outros\s+m[eê]s(?:es)?|nos\s+pr[óo]ximos\s+m[eê]s(?:es)?)(?:\s+na\s+mesma\s+data)?/gi,
+    /(?:e\s+)?(?:que\s+)?(?:se\s+)?repita(?:\s+na\s+mesma\s+data)?/gi,
+    /\bna\s+mesma\s+data\b/gi,
     /(?:e\s+)?(?:os\s+)?meses\s+repetitivos(?:\s+assim)?(?:\s+da\s+mesma\s+forma)?/gi,
     /(?:para\s+(?:se\s+)?)?repetir\s+(?:todos?\s+os?\s+m[eê]s(?:es)?|todo\s+m[eê]s|mensalmente|sempre|assim)/gi,
     /(?:que\s+fique\s+(?:sempre\s+)?)?(?:indo\s+)?(?:de|a)\s+cada\s+m[eê]s/gi,
@@ -354,7 +358,7 @@ export function extractReminderEntities(
     previous = working;
     working = working
       .replace(
-        /^(?:por\s+favor|quero|preciso|pode|consegue|vai|coloca(?:r)?|adicion(?:a|ar)|cri(?:a|ar|e)|bot(?:a|ar)|lembr(?:a|ar|e)|anot(?:a|ar)|registr(?:a|ar)|inser(?:e|ir)|pagar|comprar|um\s+lembrete|uma\s+tarefa|lembrete|tarefa|l[áa]|a[íi]|aqui|para|pra|de|que|me|o|a|os|as)\b[\s,:-]*/i,
+        /^(?:por\s+favor|quero|preciso|pode|consegue|vai|coloc(?:a|ar)|coloque|adicion(?:a|ar|e)|cri(?:a|ar|e)|bot(?:a|ar|e)|lembr(?:a|ar|e)|anot(?:a|ar|e)|registr(?:a|ar|e)|salv(?:a|ar|e)|inser(?:e|ir)|insira|pagar|comprar|(?:um|uma|ou|o|a)\s+lembrete|(?:um|uma|ou|o|a)\s+tarefa|lembrete|tarefa|l[áa]|a[íi]|aqui|para|pra|de|que|me|ou|o|a|os|as)\b[\s,:-]*/i,
         ''
       )
       .replace(/[\s,:-]+(?:no|na|nos|nas|de|do|da|dos|das|para|pra|pro|em|com|e|que|fique|sempre|indo|l[áa]|a[íi]|aqui|pagar|comprar)$/i, '')
