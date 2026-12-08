@@ -760,7 +760,7 @@ export function SettingsPage() {
           <div style={{ minWidth: 160 }}>
             <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Voz da Assistente</div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Motor neural gratuito no navegador (Dora Neural) ou Aoede HD opcional
+              Voz neural gratuita em português (Puter.js • Sem chave de API)
             </div>
           </div>
 
@@ -776,10 +776,10 @@ export function SettingsPage() {
                 setVoicePreviewNotice('');
                 showToast('Voz neural da assistente atualizada.', 'success');
               }}
-              style={{ maxWidth: 280, minHeight: 36 }}
+              style={{ maxWidth: 270, minHeight: 36 }}
             >
-              <option value="dora-neural">Dora Neural (Gratuita • Sem chave • Padrão)</option>
-              <option value="google-aoede">Aoede HD (Google Cloud TTS • Opcional)</option>
+              <option value="Camila">Camila Neural (Padrão • Gratuita)</option>
+              <option value="Vitória">Vitória Neural (Gratuita)</option>
             </select>
 
             <button
