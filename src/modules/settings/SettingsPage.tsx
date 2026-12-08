@@ -105,6 +105,7 @@ export function SettingsPage() {
   );
   const [previewingVoice, setPreviewingVoice] = useState(false);
   const [voicePreviewNotice, setVoicePreviewNotice] = useState('');
+  const [voicePreviewProgress, setVoicePreviewProgress] = useState('');
 
   const handleSaveGeminiKey = async () => {
     const clean = sanitizeGeminiApiKey(geminiApiKey);
@@ -759,7 +760,7 @@ export function SettingsPage() {
           <div style={{ minWidth: 160 }}>
             <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Voz da Assistente</div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Voz feminina automática em português (sem configuração extra)
+              Motor neural gratuito no navegador (Dora Neural) ou Aoede HD opcional
             </div>
           </div>
 
@@ -772,13 +773,13 @@ export function SettingsPage() {
                 const val = e.target.value as MeridianVoiceMode;
                 setNeuralVoiceMode(val);
                 saveNeuralVoiceMode(val);
-                showToast('Voz da assistente atualizada.', 'success');
+                setVoicePreviewNotice('');
+                showToast('Voz neural da assistente atualizada.', 'success');
               }}
-              style={{ maxWidth: 270, minHeight: 36 }}
+              style={{ maxWidth: 280, minHeight: 36 }}
             >
-              <option value="auto">Automática (Aoede HD + Neural Livre)</option>
-              <option value="google-aoede">Aoede HD (Google Cloud)</option>
-              <option value="dora-neural">Dora Neural (Sem chave)</option>
+              <option value="dora-neural">Dora Neural (Gratuita • Sem chave • Padrão)</option>
+              <option value="google-aoede">Aoede HD (Google Cloud TTS • Opcional)</option>
             </select>
 
             <button
@@ -790,24 +791,37 @@ export function SettingsPage() {
                 unlockMeridianAudio();
                 setPreviewingVoice(true);
                 setVoicePreviewNotice('');
+                setVoicePreviewProgress('');
                 void speakMeridianNeural(
                   'Sistemas operacionais, Senhor Igor. E, a julgar pela sua agenda, o senhor continua precisando cortar o cabelo.',
                   geminiApiKey || data.userPreferences.geminiApiKey || '',
-                  { overrideMode: neuralVoiceMode }
+                  {
+                    overrideMode: neuralVoiceMode,
+                    onProgress: (msg) => setVoicePreviewProgress(msg),
+                  }
                 )
                   .then((res) => {
                     if (res.fallbackReason) {
                       setVoicePreviewNotice(res.fallbackReason);
                     }
                   })
-                  .finally(() => setPreviewingVoice(false));
+                  .finally(() => {
+                    setVoicePreviewProgress('');
+                    setPreviewingVoice(false);
+                  });
               }}
             >
               <Play size={13} />
-              <span>{previewingVoice ? 'Gerando...' : 'Ouvir prévia'}</span>
+              <span>{previewingVoice ? 'Preparando...' : 'Ouvir prévia'}</span>
             </button>
           </div>
         </div>
+
+        {voicePreviewProgress && (
+          <div style={{ marginTop: 8, fontSize: '0.76rem', color: 'var(--accent-bronze)' }}>
+            {voicePreviewProgress}
+          </div>
+        )}
 
         {voicePreviewNotice && (
           <div style={{ marginTop: 8, fontSize: '0.76rem', color: '#ef4444' }}>

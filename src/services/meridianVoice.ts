@@ -1,17 +1,17 @@
 /**
- * Motor de Voz Automático da Meridian (Zero-Config, Livre de CORS, Custo R$ 0,00)
+ * Motor de Voz Neural da Meridian (100% Neural, ZERO window.speechSynthesis, Custo R$ 0,00)
  *
- * Cascata inteligente em 3 camadas:
- * 1) Google Cloud TTS (pt-BR-Chirp3-HD-Aoede → pt-BR-Neural2-C) reutilizando automaticamente
- *    a própria chave AIza... já salva em Inteligência Meridian (API Gemini).
- * 2) Motor Neural Local Livre de CORS e Sem Chave (kokoro-js, voz feminina brasileira pf_dora)
- *    executado client-side no navegador com cache persistente no IndexedDB.
- * 3) Último recurso local (offline): window.speechSynthesis com voz feminina pt-BR travada
- *    globalmente e fatiamento obrigatório ≤160 caracteres em fila sequencial (aguardando onend).
+ * - Padrão Principal: Dora Neural (kokoro-js / Kokoro-82M-v1.0-ONNX voz pf_dora)
+ *   * Roda 100% no navegador via ONNX/WASM, gratuito, ilimitado e sem chave de API.
+ *   * Sem timeout na inicialização; exibe progresso real do download (~80 MB na 1ª vez)
+ *     e fica salvo no Cache API + IndexedDB do navegador para uso instantâneo depois.
+ * - Alternativa Opcional: Aoede HD (Google Cloud Text-to-Speech API).
+ * - Transparência total: se qualquer motor falhar, retorna o erro exato na interface (nunca cai
+ *   silenciosamente para voz robótica do navegador).
  */
 import { openDB, type IDBPDatabase } from 'idb';
 
-export type MeridianVoiceMode = 'auto' | 'google-aoede' | 'dora-neural';
+export type MeridianVoiceMode = 'dora-neural' | 'google-aoede';
 
 export interface MeridianSpeakResult {
   usedNeural: boolean;
@@ -22,53 +22,36 @@ export interface MeridianSpeakOptions {
   overrideMode?: MeridianVoiceMode;
   onAudioStart?: () => void;
   onAudioEnd?: () => void;
+  onProgress?: (statusText: string) => void;
 }
 
-const VOICE_MODE_KEY = 'meridian_cc_neural_voice_mode_v3';
+const VOICE_MODE_KEY = 'meridian_cc_neural_voice_mode_v4';
 const VOICE_CACHE_DB = 'MeridianVoiceCacheV4';
 const VOICE_CACHE_STORE = 'voice_cache_audio';
-const MAX_LOCAL_CHUNK = 160;
-
-const EXCLUDED_MALE_PATTERNS = [
-  'antonio',
-  'antônio',
-  'daniel',
-  'humberto',
-  'fabio',
-  'fábio',
-  'nicolau',
-  'julio',
-  'júlio',
-  'thiago',
-  'lucas',
-  'felipe',
-  'ricardo',
-  'male',
-  'masculino',
-];
-
-const PREFERRED_FEMALE_VOICES = [
-  'microsoft francisca',
-  'microsoft thalita',
-  'francisca',
-  'thalita',
-  'google português do brasil',
-  'google portugues do brasil',
-  'vitória',
-  'vitoria',
-  'camila',
-  'raquel',
-];
 
 let sharedAudioEl: HTMLAudioElement | null = null;
 let activeAudioUrl: string | null = null;
 let silentUnlockUrl: string | null = null;
 let playbackToken = 0;
-let lockedFemaleVoice: SpeechSynthesisVoice | null = null;
 let voiceCacheDbPromise: Promise<IDBPDatabase> | null = null;
-let kokoroInstancePromise: Promise<{
+
+type KokoroInstance = {
   generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
-} | null> | null = null;
+};
+
+let kokoroReadyInstance: KokoroInstance | null = null;
+let kokoroLoadingPromise: Promise<KokoroInstance> | null = null;
+const progressListeners = new Set<(statusText: string) => void>();
+
+function notifyProgress(msg: string): void {
+  for (const fn of progressListeners) {
+    try {
+      fn(msg);
+    } catch {
+      // ignora
+    }
+  }
+}
 
 function getVoiceCacheDb(): Promise<IDBPDatabase> {
   if (!voiceCacheDbPromise) {
@@ -88,7 +71,7 @@ async function getCachedAudio(key: string): Promise<Blob | null> {
     const db = await getVoiceCacheDb();
     const row = (await db.get(VOICE_CACHE_STORE, key)) as { buf: ArrayBuffer; mime: string } | undefined;
     if (row?.buf && row.buf.byteLength > 128) {
-      return new Blob([row.buf], { type: row.mime || 'audio/mpeg' });
+      return new Blob([row.buf], { type: row.mime || 'audio/wav' });
     }
   } catch {
     // ignora
@@ -100,7 +83,7 @@ async function putCachedAudio(key: string, blob: Blob): Promise<void> {
   try {
     const db = await getVoiceCacheDb();
     const buf = await blob.arrayBuffer();
-    await db.put(VOICE_CACHE_STORE, { buf, mime: blob.type || 'audio/mpeg' }, key);
+    await db.put(VOICE_CACHE_STORE, { buf, mime: blob.type || 'audio/wav' }, key);
   } catch {
     // ignora
   }
@@ -134,11 +117,11 @@ function getSilentWavUrl(): string {
 export function getSavedNeuralVoiceMode(): MeridianVoiceMode {
   try {
     const val = localStorage.getItem(VOICE_MODE_KEY);
-    if (val === 'auto' || val === 'google-aoede' || val === 'dora-neural') return val;
+    if (val === 'dora-neural' || val === 'google-aoede') return val;
   } catch {
     // ignora
   }
-  return 'auto';
+  return 'dora-neural';
 }
 
 export function saveNeuralVoiceMode(mode: MeridianVoiceMode): void {
@@ -199,13 +182,6 @@ export function stopMeridianVoice(): void {
       // ignora
     }
     activeAudioUrl = null;
-  }
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // ignora
-    }
   }
 }
 
@@ -268,27 +244,88 @@ function playAudioBlob(blob: Blob, token: number, onStart?: () => void): Promise
 }
 
 /**
- * Tentativa 1: Google Cloud Text-to-Speech (pt-BR-Chirp3-HD-Aoede → pt-BR-Neural2-C)
- * reutilizando automaticamente a chave AIza... já salva no app.
+ * Carrega o modelo Kokoro-82M-v1.0-ONNX (Dora Neural pf_dora) sem timeout, reportando progresso real
+ * do download (~80 MB na 1ª execução) e mantendo em Cache API / memória para execuções instantâneas.
  */
-async function tryGoogleCloudTts(cleanText: string, apiKey: string): Promise<Blob | null> {
+async function ensureKokoroDoraLoaded(): Promise<KokoroInstance> {
+  if (kokoroReadyInstance) return kokoroReadyInstance;
+
+  if (!kokoroLoadingPromise) {
+    kokoroLoadingPromise = (async () => {
+      notifyProgress('Inicializando motor de voz neural (Dora)...');
+      const mod = await import('kokoro-js');
+
+      const tts = await mod.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
+        dtype: 'q8',
+        device: 'wasm',
+        progress_callback: (info: { status?: string; progress?: number; file?: string }) => {
+          if (typeof info?.progress === 'number' && Number.isFinite(info.progress)) {
+            const pct = Math.min(100, Math.max(0, Math.round(info.progress)));
+            notifyProgress(`Baixando motor de voz neural: ${pct}%...`);
+          } else if (info?.status === 'initiate') {
+            notifyProgress('Baixando motor de voz neural: 0%...');
+          } else if (info?.status === 'ready') {
+            notifyProgress('Motor neural pronto. Gerando áudio...');
+          }
+        },
+      });
+
+      const instance = tts as unknown as KokoroInstance;
+      kokoroReadyInstance = instance;
+      return instance;
+    })().catch((err) => {
+      kokoroLoadingPromise = null;
+      throw err;
+    });
+  }
+
+  return kokoroLoadingPromise;
+}
+
+async function synthesizeWithKokoroDora(
+  cleanText: string
+): Promise<{ blob: Blob | null; errorDetail?: string }> {
+  const cacheKey = `kokoro-pf_dora::${cleanText}`;
+  const cached = await getCachedAudio(cacheKey);
+  if (cached) return { blob: cached };
+
+  try {
+    const tts = await ensureKokoroDoraLoaded();
+    notifyProgress('Sintetizando fala neural (Dora)...');
+    const audio = await tts.generate(cleanText, { voice: 'pf_dora' });
+    const blob = audio.toBlob();
+    void putCachedAudio(cacheKey, blob);
+    return { blob };
+  } catch (err) {
+    const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return { blob: null, errorDetail: `Erro ao carregar Dora Neural (kokoro-js): ${detail}` };
+  }
+}
+
+async function synthesizeWithGoogleCloudAoede(
+  cleanText: string,
+  apiKey: string
+): Promise<{ blob: Blob | null; errorDetail?: string }> {
   const cleanKey = (apiKey || '').replace(/[\s\r\n"']/g, '').trim();
-  if (!cleanKey) return null;
+  if (!cleanKey) {
+    return {
+      blob: null,
+      errorDetail: 'Chave da API não configurada. Cole sua chave Google Cloud com Text-to-Speech API ativa.',
+    };
+  }
 
   const cacheKey = `gcp-aoede::${cleanText}`;
   const cached = await getCachedAudio(cacheKey);
-  if (cached) return cached;
+  if (cached) return { blob: cached };
 
+  let lastErr = '';
   for (const voiceName of ['pt-BR-Chirp3-HD-Aoede', 'pt-BR-Neural2-C']) {
     try {
-      const controller = new AbortController();
-      const t = window.setTimeout(() => controller.abort(), 5000);
       const res = await fetch(
         `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(cleanKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-          signal: controller.signal,
           body: JSON.stringify({
             input: { text: cleanText },
             voice: { languageCode: 'pt-BR', name: voiceName },
@@ -296,178 +333,45 @@ async function tryGoogleCloudTts(cleanText: string, apiKey: string): Promise<Blo
           }),
         }
       );
-      window.clearTimeout(t);
 
-      if (!res.ok) continue;
+      if (!res.ok) {
+        const raw = await res.text().catch(() => '');
+        let msg = `HTTP ${res.status}`;
+        try {
+          const parsed = JSON.parse(raw) as { error?: { status?: string; message?: string } };
+          if (parsed?.error?.message) {
+            msg = `HTTP ${res.status} (${parsed.error.status || 'ERROR'}): ${parsed.error.message.slice(0, 180)}`;
+          }
+        } catch {
+          if (raw) msg = `HTTP ${res.status}: ${raw.slice(0, 140)}`;
+        }
+        lastErr = msg;
+        continue;
+      }
+
       const json = (await res.json()) as { audioContent?: string };
-      if (!json.audioContent) continue;
+      if (!json.audioContent) {
+        lastErr = 'Google Cloud TTS retornou resposta sem audioContent.';
+        continue;
+      }
 
       const binary = atob(json.audioContent);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/mpeg' });
       void putCachedAudio(cacheKey, blob);
-      return blob;
-    } catch {
-      // passa para a próxima voz / camada
+      return { blob };
+    } catch (err) {
+      lastErr = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     }
   }
-  return null;
+
+  return { blob: null, errorDetail: `Erro Google Cloud TTS (Aoede HD): ${lastErr}` };
 }
 
 /**
- * Tentativa 2 (Zero-Config / Sem chave / Livre de CORS):
- * kokoro-js client-side com voz feminina brasileira neural (pf_dora).
- */
-async function tryKokoroDora(cleanText: string): Promise<Blob | null> {
-  const cacheKey = `kokoro-dora::${cleanText}`;
-  const cached = await getCachedAudio(cacheKey);
-  if (cached) return cached;
-
-  try {
-    if (!kokoroInstancePromise) {
-      kokoroInstancePromise = import('kokoro-js')
-        .then(async (mod) => {
-          const tts = await mod.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
-            dtype: 'q8',
-          });
-          return tts as unknown as {
-            generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
-          };
-        })
-        .catch(() => null);
-    }
-    const tts = await kokoroInstancePromise;
-    if (!tts) return null;
-    const audio = await tts.generate(cleanText, { voice: 'pf_dora' });
-    const blob = audio.toBlob();
-    void putCachedAudio(cacheKey, blob);
-    return blob;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Tentativa 3 (Último recurso local):
- * window.speechSynthesis com voz feminina pt-BR travada globalmente e fila sequencial ≤160 chars.
- */
-async function ensureLockedFemalePtBrVoice(): Promise<SpeechSynthesisVoice | null> {
-  if (lockedFemaleVoice) return lockedFemaleVoice;
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-
-  const pick = () => {
-    const all = window.speechSynthesis.getVoices() || [];
-    const females = all.filter((v) => {
-      const lang = (v.lang || '').toLowerCase().replace('_', '-');
-      const isPt = lang === 'pt-br' || lang.startsWith('pt-br-') || lang === 'pt';
-      if (!isPt) return false;
-      const lower = v.name.toLowerCase();
-      return !EXCLUDED_MALE_PATTERNS.some((m) => lower.includes(m));
-    });
-    for (const pref of PREFERRED_FEMALE_VOICES) {
-      const hit = females.find((v) => v.name.toLowerCase().includes(pref));
-      if (hit) {
-        lockedFemaleVoice = hit;
-        return hit;
-      }
-    }
-    lockedFemaleVoice = females[0] || null;
-    return lockedFemaleVoice;
-  };
-
-  if (window.speechSynthesis.getVoices().length > 0) return pick();
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
-      window.speechSynthesis.removeEventListener('voiceschanged', done);
-      resolve(pick());
-    };
-    window.speechSynthesis.addEventListener('voiceschanged', done);
-    window.setTimeout(done, 500);
-  });
-}
-
-function chunkTo160(text: string): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (!clean) return [];
-  if (clean.length <= MAX_LOCAL_CHUNK) return [clean];
-
-  const chunks: string[] = [];
-  let rem = clean;
-  while (rem.length > MAX_LOCAL_CHUNK) {
-    const slice = rem.slice(0, MAX_LOCAL_CHUNK);
-    let idx = -1;
-    for (let i = slice.length - 1; i >= 24; i -= 1) {
-      const c = slice[i];
-      if ((c === '.' || c === '!' || c === '?' || c === ';') && (i === slice.length - 1 || slice[i + 1] === ' ')) {
-        idx = i + 1;
-        break;
-      }
-    }
-    if (idx === -1) {
-      const sp = slice.lastIndexOf(' ');
-      idx = sp > 20 ? sp : MAX_LOCAL_CHUNK;
-    }
-    chunks.push(rem.slice(0, idx).trim());
-    rem = rem.slice(idx).trim();
-  }
-  if (rem) chunks.push(rem);
-  return chunks.filter(Boolean);
-}
-
-async function speakLocalQueued160(
-  cleanText: string,
-  token: number,
-  onStart?: () => void
-): Promise<void> {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  const voice = await ensureLockedFemalePtBrVoice();
-  if (token !== playbackToken) return;
-
-  const chunks = chunkTo160(cleanText);
-  let started = false;
-
-  for (const chunk of chunks) {
-    if (token !== playbackToken) break;
-    await new Promise<void>((resolve) => {
-      if (token !== playbackToken) {
-        resolve();
-        return;
-      }
-      const utter = new SpeechSynthesisUtterance(chunk);
-      utter.lang = 'pt-BR';
-      utter.rate = 1.03;
-      utter.pitch = 1.02;
-      if (voice) utter.voice = voice;
-
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
-      utter.onstart = () => {
-        if (!started) {
-          started = true;
-          onStart?.();
-        }
-      };
-      utter.onend = done;
-      utter.onerror = done;
-      window.speechSynthesis.speak(utter);
-    });
-  }
-}
-
-/**
- * Executa a cascata automática de voz da Meridian (zero CORS, zero chave extra):
- * 1) Google Cloud TTS (Aoede HD / Neural2-C) usando a chave Gemini existente
- * 2) Kokoro-js Neural client-side (pf_dora — sem chave, sem CORS)
- * 3) Fila local blindada ≤160 chars com voz feminina pt-BR travada
+ * Executa exclusivamente o motor de voz neural escolhido (Dora Neural padrão ou Aoede HD).
+ * NUNCA cai silenciosamente para a voz robótica do navegador.
  */
 export async function speakMeridianNeural(
   rawText: string,
@@ -479,7 +383,13 @@ export async function speakMeridianNeural(
       ? { overrideMode: overrideOrOptions }
       : overrideOrOptions || {};
 
+  if (opts.onProgress) progressListeners.add(opts.onProgress);
+
   const finish = (res: MeridianSpeakResult): MeridianSpeakResult => {
+    if (opts.onProgress) {
+      opts.onProgress('');
+      progressListeners.delete(opts.onProgress);
+    }
     opts.onAudioEnd?.();
     return res;
   };
@@ -491,25 +401,24 @@ export async function speakMeridianNeural(
   const token = playbackToken;
   const mode: MeridianVoiceMode = opts.overrideMode ?? getSavedNeuralVoiceMode();
 
-  // Tentativa 1: Google Cloud TTS (reaproveita a chave Gemini AIza... já salva)
-  if (mode === 'auto' || mode === 'google-aoede') {
-    const gBlob = await tryGoogleCloudTts(clean, geminiApiKey || '');
+  if (mode === 'google-aoede') {
+    notifyProgress('Gerando voz Aoede HD (Google Cloud)...');
+    const gRes = await synthesizeWithGoogleCloudAoede(clean, geminiApiKey || '');
     if (token !== playbackToken) return finish({ usedNeural: false });
-    if (gBlob) {
-      const ok = await playAudioBlob(gBlob, token, opts.onAudioStart);
+    if (gRes.blob) {
+      const ok = await playAudioBlob(gRes.blob, token, opts.onAudioStart);
       return finish({ usedNeural: ok });
     }
+    return finish({ usedNeural: false, fallbackReason: gRes.errorDetail });
   }
 
-  // Tentativa 2: Kokoro-js Neural client-side (pf_dora — zero CORS, sem chave)
-  const doraBlob = await tryKokoroDora(clean);
+  // Padrão principal: Dora Neural (kokoro-js pf_dora — gratuito, ilimitado, sem chave)
+  const doraRes = await synthesizeWithKokoroDora(clean);
   if (token !== playbackToken) return finish({ usedNeural: false });
-  if (doraBlob) {
-    const ok = await playAudioBlob(doraBlob, token, opts.onAudioStart);
+  if (doraRes.blob) {
+    const ok = await playAudioBlob(doraRes.blob, token, opts.onAudioStart);
     return finish({ usedNeural: ok });
   }
 
-  // Tentativa 3: Último recurso local (voz feminina travada + fila sequencial ≤160 chars)
-  await speakLocalQueued160(clean, token, opts.onAudioStart);
-  return finish({ usedNeural: false });
+  return finish({ usedNeural: false, fallbackReason: doraRes.errorDetail });
 }

@@ -86,6 +86,7 @@ export function MeridianAssistantBar() {
   const [replyText, setReplyText] = useState('');
   const [errorText, setErrorText] = useState('');
   const [voiceNotice, setVoiceNotice] = useState('');
+  const [voiceProgress, setVoiceProgress] = useState('');
   const [undoInfo, setUndoInfo] = useState<{ summary: string; fn: () => Promise<void> } | null>(
     null
   );
@@ -132,14 +133,19 @@ export function MeridianAssistantBar() {
 
         if (!mutedSpeech) {
           setVoiceNotice('');
+          setVoiceProgress('');
           void speakMeridianNeural(res.reply, apiKey, {
+            onProgress: (msg) => setVoiceProgress(msg),
             onAudioStart: () => {
+              setVoiceProgress('');
               setSpeaking(true);
             },
             onAudioEnd: () => {
+              setVoiceProgress('');
               setSpeaking(false);
             },
           }).then((voiceRes) => {
+            setVoiceProgress('');
             setSpeaking(false);
             if (voiceRes.fallbackReason) {
               setVoiceNotice(voiceRes.fallbackReason);
@@ -409,8 +415,13 @@ export function MeridianAssistantBar() {
         {replyText && (
           <div className="meridian-ai-reply">
             <div>{renderFormattedReply(replyText)}</div>
+            {voiceProgress && (
+              <div style={{ marginTop: 6, fontSize: '0.74rem', color: 'var(--accent-bronze)' }}>
+                {voiceProgress}
+              </div>
+            )}
             {voiceNotice && (
-              <div style={{ marginTop: 6, fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+              <div style={{ marginTop: 6, fontSize: '0.73rem', color: '#ef4444' }}>
                 {voiceNotice}
               </div>
             )}
