@@ -1,8 +1,10 @@
 /**
  * Motor de Voz Neural Humana da Meridian (custo R$ 0,00)
- * - 1 chamada única por turno ao gemini-2.5-flash-preview-tts (texto resumido até 280 chars) para evitar HTTP 429
- * - Fallback neural local ilimitado via kokoro-js (voz brasileira feminina pf_dora) sem cota de API
- * - Cache persistente em IndexedDB (voice_cache) + sincronia exata texto-voz (onAudioStart)
+ * - Leitura COMPLETA sem cortes: 1 chamada única ao Gemini TTS (Aoede/Kore/Leda) com o texto integral limpo
+ * - Fallback neural local ilimitado via kokoro-js (pf_dora)
+ * - Fallback Web Speech API blindado: trava 1 única SpeechSynthesisVoice feminina pt-BR globalmente
+ *   (após onvoiceschanged) e reproduz em fila sequencial assíncrona de blocos ≤180 caracteres
+ *   aguardando onend (contornando o bug de corte de 15s do Chromium e impedindo troca de voz).
  */
 import { openDB, type IDBPDatabase } from 'idb';
 import { sanitizeGeminiApiKey } from './meridianAiService';
@@ -18,12 +20,13 @@ export interface MeridianSpeakResult {
 export interface MeridianSpeakOptions {
   overrideMode?: MeridianVoiceMode;
   onAudioStart?: () => void;
+  onAudioEnd?: () => void;
 }
 
 const VOICE_MODE_KEY = 'meridian_cc_neural_voice_mode_v1';
 const VOICE_CACHE_DB = 'MeridianVoiceCache';
 const VOICE_CACHE_STORE = 'voice_cache';
-const MAX_SPEECH_CHARS = 280;
+const WEB_SPEECH_MAX_CHUNK = 180;
 const GEMINI_TTS_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent';
 
@@ -32,6 +35,7 @@ let sharedAudioCtx: AudioContext | null = null;
 let activeAudioUrl: string | null = null;
 let silentUnlockUrl: string | null = null;
 let speechCancelToken = 0;
+let lockedFemalePtBrVoice: SpeechSynthesisVoice | null = null;
 let voiceCacheDbPromise: Promise<IDBPDatabase> | null = null;
 let kokoroInstancePromise: Promise<{
   generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }>;
@@ -146,6 +150,9 @@ export function unlockMeridianAudio(): void {
   }
 }
 
+/**
+ * Cancela imediatamente qualquer áudio neural ou fila do speechSynthesis.
+ */
 export function stopMeridianVoice(): void {
   speechCancelToken += 1;
   if (sharedAudioEl) {
@@ -194,14 +201,10 @@ export function pcmToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
   const blockAlign = numChannels * 2;
   const dataSize = pcmBytes.byteLength;
 
-  const writeStr = (offset: number, s: string) => {
-    for (let i = 0; i < s.length; i += 1) vSet(view, offset + i, s.charCodeAt(i));
-  };
-
-  writeStr(0, 'RIFF');
+  for (let i = 0; i < 4; i += 1) view.setUint8(i, 'RIFF'.charCodeAt(i));
   view.setUint32(4, 36 + dataSize, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
+  for (let i = 0; i < 4; i += 1) view.setUint8(8 + i, 'WAVE'.charCodeAt(i));
+  for (let i = 0; i < 4; i += 1) view.setUint8(12 + i, 'fmt '.charCodeAt(i));
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, numChannels, true);
@@ -209,28 +212,158 @@ export function pcmToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
   view.setUint32(28, byteRate, true);
   view.setUint16(32, blockAlign, true);
   view.setUint16(34, 16, true);
-  writeStr(36, 'data');
+  for (let i = 0; i < 4; i += 1) view.setUint8(36 + i, 'data'.charCodeAt(i));
   view.setUint32(40, dataSize, true);
 
   return new Blob([header, pcmBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
 }
 
-function vSet(view: DataView, offset: number, val: number): void {
-  view.setUint8(offset, val);
+/**
+ * Aguarda onvoiceschanged uma única vez e trava a instância da voz feminina pt-BR em variável global
+ * para jamais trocar de voz no meio da resposta.
+ */
+async function ensureLockedFemaleVoice(): Promise<SpeechSynthesisVoice | null> {
+  if (lockedFemalePtBrVoice) return lockedFemalePtBrVoice;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+
+  const pick = () => {
+    const chosen = selectFemalePtBrVoice();
+    if (chosen) lockedFemalePtBrVoice = chosen;
+    return lockedFemalePtBrVoice;
+  };
+
+  if (window.speechSynthesis.getVoices().length > 0) {
+    return pick();
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.speechSynthesis.removeEventListener('voiceschanged', finish);
+      resolve(pick());
+    };
+    window.speechSynthesis.addEventListener('voiceschanged', finish);
+    window.setTimeout(finish, 600);
+  });
 }
 
 /**
- * Resume o texto limpo para até 280 caracteres respeitando pontuação/palavras (1 chamada única de TTS).
+ * Divide o texto completo em trechos de no máximo 180 caracteres, quebrando sempre
+ * na pontuação final (. ! ? ;) ou no último espaço antes do limite (evita o corte de 15s do Chromium).
  */
-function summarizeForSpeech(cleanText: string, maxLen = MAX_SPEECH_CHARS): string {
-  if (cleanText.length <= maxLen) return cleanText;
-  const slice = cleanText.slice(0, maxLen);
-  const lastPunct = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '));
-  if (lastPunct >= 80) {
-    return slice.slice(0, lastPunct + 1).trim();
+export function chunkTextForSpeech(text: string, maxLen = WEB_SPEECH_MAX_CHUNK): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+
+  const chunks: string[] = [];
+  let remaining = clean;
+
+  while (remaining.length > maxLen) {
+    const slice = remaining.slice(0, maxLen);
+    // Prioriza quebra na última pontuação final (. ! ? ;)
+    let splitIdx = -1;
+    for (let i = slice.length - 1; i >= 30; i -= 1) {
+      const ch = slice[i];
+      if ((ch === '.' || ch === '!' || ch === '?' || ch === ';') && (i === slice.length - 1 || slice[i + 1] === ' ')) {
+        splitIdx = i + 1;
+        break;
+      }
+    }
+    if (splitIdx === -1) {
+      const lastSpace = slice.lastIndexOf(' ');
+      splitIdx = lastSpace > 20 ? lastSpace : maxLen;
+    }
+    chunks.push(remaining.slice(0, splitIdx).trim());
+    remaining = remaining.slice(splitIdx).trim();
   }
-  const lastSpace = slice.lastIndexOf(' ');
-  return (lastSpace > 40 ? slice.slice(0, lastSpace) : slice).trim();
+
+  if (remaining) chunks.push(remaining);
+  return chunks.filter(Boolean);
+}
+
+/**
+ * Fila sequencial assíncrona blindada sobre window.speechSynthesis:
+ * - Usa a mesma instância lockedFemalePtBrVoice em todos os blocos
+ * - Aguarda onend em cada bloco (≤180 chars) antes de iniciar o próximo
+ */
+async function speakWebSpeechQueued(
+  cleanText: string,
+  token: number,
+  notifyStart: () => void
+): Promise<void> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    notifyStart();
+    return;
+  }
+
+  const voice = await ensureLockedFemaleVoice();
+  if (token !== speechCancelToken) {
+    notifyStart();
+    return;
+  }
+
+  const chunks = chunkTextForSpeech(cleanText, WEB_SPEECH_MAX_CHUNK);
+  if (chunks.length === 0) {
+    notifyStart();
+    return;
+  }
+
+  let started = false;
+  const triggerStart = () => {
+    if (!started) {
+      started = true;
+      notifyStart();
+    }
+  };
+
+  for (const chunk of chunks) {
+    if (token !== speechCancelToken) break;
+
+    await new Promise<void>((resolve) => {
+      if (token !== speechCancelToken) {
+        resolve();
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(chunk);
+      utter.lang = 'pt-BR';
+      utter.rate = 1.03;
+      utter.pitch = 1.02;
+      if (voice) utter.voice = voice;
+
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+
+      utter.onstart = () => {
+        triggerStart();
+      };
+      utter.onend = () => {
+        triggerStart();
+        done();
+      };
+      utter.onerror = () => {
+        triggerStart();
+        done();
+      };
+
+      // Segurança caso o navegador não dispare onstart no 1º bloco
+      if (!started) {
+        window.setTimeout(() => {
+          if (token === speechCancelToken) triggerStart();
+        }, 450);
+      }
+
+      window.speechSynthesis.speak(utter);
+    });
+  }
+
+  triggerStart();
 }
 
 async function synthesizeWithKokoroDora(speechText: string): Promise<Blob | null> {
@@ -262,12 +395,12 @@ async function synthesizeWithKokoroDora(speechText: string): Promise<Blob | null
   }
 }
 
-async function fetchSingleGeminiWav(
-  speechText: string,
+async function fetchFullGeminiWav(
+  fullText: string,
   mode: 'Aoede' | 'Kore' | 'Leda',
   cleanKey: string
 ): Promise<{ blob: Blob | null; status?: number; errorDetail?: string }> {
-  const cacheKey = `${mode}::${speechText}`;
+  const cacheKey = `${mode}::${fullText}`;
   const cached = await getCachedWav(cacheKey);
   if (cached) return { blob: cached };
 
@@ -281,7 +414,7 @@ async function fetchSingleGeminiWav(
             role: 'user',
             parts: [
               {
-                text: `Leia o texto a seguir em português do Brasil com entonação feminina natural, humana, calma e fluidez conversacional: ${speechText}`,
+                text: `Leia integralmente o texto a seguir em português do Brasil com entonação feminina natural, humana, calma e fluidez conversacional, sem omitir nem cortar o final: ${fullText}`,
               },
             ],
           },
@@ -395,36 +528,11 @@ function playWavBlob(blob: Blob, token: number, onPlaying?: () => void): Promise
   });
 }
 
-function speakOfflineSystem(speechText: string, token: number, notifyStart: () => void): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    notifyStart();
-    return;
-  }
-  const voice = selectFemalePtBrVoice();
-  const utter = new SpeechSynthesisUtterance(speechText);
-  utter.lang = 'pt-BR';
-  utter.rate = 1.04;
-  utter.pitch = 1.02;
-  if (voice) utter.voice = voice;
-  let started = false;
-  const done = () => {
-    if (!started) {
-      started = true;
-      notifyStart();
-    }
-  };
-  utter.onstart = done;
-  utter.onerror = done;
-  window.setTimeout(() => {
-    if (token === speechCancelToken) done();
-  }, 450);
-  window.speechSynthesis.speak(utter);
-}
-
 /**
- * Sintetiza e reproduz a fala com no máximo 1 chamada única ao Gemini TTS (≤280 chars),
- * fallback neural local ilimitado via kokoro-js (pf_dora) em caso de 429/offline,
- * e sincronia exata texto-voz via options.onAudioStart.
+ * Reproduz a resposta COMPLETA da Meridian sem cortes e sem troca de voz no meio:
+ * 1) Gemini Native Audio TTS (1 chamada integral com Aoede/Kore/Leda)
+ * 2) Kokoro-js local neural (pf_dora)
+ * 3) Web Speech API blindada com voz feminina travada e fila sequencial ≤180 chars
  */
 export async function speakMeridianNeural(
   rawText: string,
@@ -444,72 +552,64 @@ export async function speakMeridianNeural(
     }
   };
 
+  const finishWrapper = (res: MeridianSpeakResult): MeridianSpeakResult => {
+    notifyStart();
+    opts.onAudioEnd?.();
+    return res;
+  };
+
   const clean = sanitizeTextForSpeech(rawText);
   if (!clean) {
-    notifyStart();
-    return { usedNeural: false };
+    return finishWrapper({ usedNeural: false });
   }
 
-  const speechText = summarizeForSpeech(clean, MAX_SPEECH_CHARS);
   stopMeridianVoice();
   const token = speechCancelToken;
   const mode = opts.overrideMode ?? getSavedNeuralVoiceMode();
   const cleanKey = sanitizeGeminiApiKey(apiKey || '');
 
-  // 1. Modo offline explícito do aparelho
+  // 1. Modo offline explícito (Web Speech API blindada com voz travada + fila ≤180 chars)
   if (mode === 'offline') {
-    speakOfflineSystem(speechText, token, notifyStart);
-    return { usedNeural: false };
+    await speakWebSpeechQueued(clean, token, notifyStart);
+    return finishWrapper({ usedNeural: false });
   }
 
-  // 2. Voz Neural Offline Dora (kokoro-js pf_dora) selecionada diretamente
+  // 2. Voz Neural Offline Dora (kokoro-js pf_dora)
   if (mode === 'Dora') {
-    const doraBlob = await synthesizeWithKokoroDora(speechText);
-    if (token !== speechCancelToken) {
-      notifyStart();
-      return { usedNeural: false };
-    }
+    const doraBlob = await synthesizeWithKokoroDora(clean);
+    if (token !== speechCancelToken) return finishWrapper({ usedNeural: false });
     if (doraBlob) {
       const played = await playWavBlob(doraBlob, token, notifyStart);
-      notifyStart();
-      return { usedNeural: played };
+      return finishWrapper({ usedNeural: played });
     }
-    speakOfflineSystem(speechText, token, notifyStart);
-    return { usedNeural: false };
+    await speakWebSpeechQueued(clean, token, notifyStart);
+    return finishWrapper({ usedNeural: false });
   }
 
-  // 3. Gemini TTS (1 chamada única, ≤280 chars)
+  // 3. Gemini TTS integral (1 chamada única com texto completo, zero cortes)
   let geminiError: string | undefined;
   if (cleanKey) {
-    const res = await fetchSingleGeminiWav(speechText, mode, cleanKey);
-    if (token !== speechCancelToken) {
-      notifyStart();
-      return { usedNeural: false };
-    }
+    const res = await fetchFullGeminiWav(clean, mode, cleanKey);
+    if (token !== speechCancelToken) return finishWrapper({ usedNeural: false });
     if (res.blob) {
       const played = await playWavBlob(res.blob, token, notifyStart);
-      notifyStart();
-      return { usedNeural: played };
+      return finishWrapper({ usedNeural: played });
     }
     geminiError = res.status === 429 ? undefined : res.errorDetail;
   }
 
-  // 4. Fallback neural local silencioso e ilimitado (kokoro-js pf_dora)
-  const doraBlob = await synthesizeWithKokoroDora(speechText);
-  if (token !== speechCancelToken) {
-    notifyStart();
-    return { usedNeural: false };
-  }
+  // 4. Fallback neural local ilimitado (kokoro-js pf_dora)
+  const doraBlob = await synthesizeWithKokoroDora(clean);
+  if (token !== speechCancelToken) return finishWrapper({ usedNeural: false });
   if (doraBlob) {
     const played = await playWavBlob(doraBlob, token, notifyStart);
-    notifyStart();
-    return { usedNeural: played };
+    return finishWrapper({ usedNeural: played });
   }
 
-  // 5. Último recurso: voz do sistema
-  speakOfflineSystem(speechText, token, notifyStart);
-  return {
+  // 5. Fallback Web Speech API blindado (voz feminina travada + fila ≤180 chars)
+  await speakWebSpeechQueued(clean, token, notifyStart);
+  return finishWrapper({
     usedNeural: false,
     fallbackReason: geminiError ? `Voz neural indisponível (${geminiError}).` : undefined,
-  };
+  });
 }

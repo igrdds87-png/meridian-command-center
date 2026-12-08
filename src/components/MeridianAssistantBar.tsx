@@ -7,6 +7,7 @@ import {
   MicOff,
   RotateCcw,
   Send,
+  Square,
   Volume2,
   VolumeX,
   X,
@@ -80,6 +81,7 @@ export function MeridianAssistantBar() {
   const [listening, setListening] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [syncingVoice, setSyncingVoice] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [mutedSpeech, setMutedSpeech] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [errorText, setErrorText] = useState('');
@@ -107,6 +109,8 @@ export function MeridianAssistantBar() {
       if (!clean || thinking) return;
 
       stopListening();
+      stopMeridianVoice();
+      setSpeaking(false);
       unlockMeridianAudio();
       setThinking(true);
       setErrorText('');
@@ -131,13 +135,20 @@ export function MeridianAssistantBar() {
         if (mutedSpeech) {
           revealTextAndAction();
         } else {
-          // Retém a exibição visual do texto até o exato instante em que a voz neural inicia (onAudioStart)
+          // Retém a exibição visual do texto até o exato instante em que a voz inicia (onAudioStart)
           setSyncingVoice(true);
           setVoiceNotice('');
           void speakMeridianNeural(res.reply, apiKey, {
-            onAudioStart: revealTextAndAction,
+            onAudioStart: () => {
+              revealTextAndAction();
+              setSpeaking(true);
+            },
+            onAudioEnd: () => {
+              setSpeaking(false);
+            },
           }).then((voiceRes) => {
             revealTextAndAction();
+            setSpeaking(false);
             if (voiceRes.fallbackReason) {
               setVoiceNotice(voiceRes.fallbackReason);
             }
@@ -220,6 +231,8 @@ export function MeridianAssistantBar() {
           window.setTimeout(() => inputRef.current?.focus(), 60);
         } else {
           stopListening();
+          stopMeridianVoice();
+          setSpeaking(false);
         }
         return next;
       });
@@ -232,6 +245,8 @@ export function MeridianAssistantBar() {
       } else if (e.key === 'Escape' && open) {
         setOpen(false);
         stopListening();
+        stopMeridianVoice();
+        setSpeaking(false);
       }
     };
 
@@ -286,6 +301,21 @@ export function MeridianAssistantBar() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            {speaking && (
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 28, height: 28, color: '#ef4444' }}
+                onClick={() => {
+                  stopMeridianVoice();
+                  setSpeaking(false);
+                }}
+                title="Parar leitura em áudio"
+                aria-label="Parar leitura em áudio"
+              >
+                <Square size={12} fill="currentColor" />
+              </button>
+            )}
             <button
               type="button"
               className="icon-btn"
@@ -293,7 +323,10 @@ export function MeridianAssistantBar() {
               onClick={() => {
                 setMutedSpeech((m) => {
                   const next = !m;
-                  if (next) stopMeridianVoice();
+                  if (next) {
+                    stopMeridianVoice();
+                    setSpeaking(false);
+                  }
                   return next;
                 });
               }}
@@ -308,6 +341,8 @@ export function MeridianAssistantBar() {
               style={{ width: 28, height: 28 }}
               onClick={() => {
                 stopListening();
+                stopMeridianVoice();
+                setSpeaking(false);
                 setOpen(false);
               }}
               aria-label="Fechar assistente"
