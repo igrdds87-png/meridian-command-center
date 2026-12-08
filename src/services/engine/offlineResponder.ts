@@ -1,6 +1,6 @@
 import { formatBrDate, formatWeeklyRecurrenceLabel } from '../../utils/dates';
 import { formatCurrency } from '../../modules/finance/financeEngine';
-import type { ExtractedReminder } from './entityExtractor';
+import type { ParsedReminderData } from './entityExtractor';
 
 /**
  * Formata todas as respostas do motor offline da Meridian em português natural,
@@ -15,32 +15,36 @@ export function sanitizeReplyText(text: string): string {
     .trim();
 }
 
-export function formatReminderCreatedReply(extracted: ExtractedReminder, resolvedListName: string): string {
-  const { titulo, temporal } = extracted;
-  const timePart = temporal.horario ? ` às ${temporal.horario}` : '';
-  const dateBr = temporal.dataInicio ? formatBrDate(temporal.dataInicio) : '';
+export function formatReminderCreatedReply(
+  extracted: ParsedReminderData,
+  resolvedListName: string,
+  weekdayNums?: number[]
+): string {
+  const { titulo, dataInicio, horario, recorrencia, diaDoMes } = extracted;
+  const timePart = horario ? ` às ${horario}` : '';
+  const dateBr = dataInicio ? formatBrDate(dataInicio) : '';
 
-  if (temporal.recorrencia === 'mensal') {
-    const day = temporal.diaDoMes || (temporal.dataInicio ? Number(temporal.dataInicio.split('-')[2]) : 1);
+  if (recorrencia === 'mensal') {
+    const day = diaDoMes || (dataInicio ? Number(dataInicio.split('-')[2]) : 1);
     return sanitizeReplyText(
       `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição mensal todo dia ${day}${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );
   }
 
-  if (temporal.recorrencia === 'semanal') {
-    const recLabel = formatWeeklyRecurrenceLabel(temporal.diasSemanaRecorrentes) || 'toda semana';
+  if (recorrencia === 'semanal') {
+    const recLabel = formatWeeklyRecurrenceLabel(weekdayNums) || 'toda semana';
     return sanitizeReplyText(
       `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição semanal (${recLabel})${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );
   }
 
-  if (temporal.recorrencia === 'diaria') {
+  if (recorrencia === 'diaria') {
     return sanitizeReplyText(
       `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição diária${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );
   }
 
-  if (temporal.recorrencia === 'anual') {
+  if (recorrencia === 'anual') {
     return sanitizeReplyText(
       `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição anual${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );

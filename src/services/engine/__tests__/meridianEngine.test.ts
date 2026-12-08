@@ -484,4 +484,40 @@ describe('Motor Offline Determinístico — A Meridian', () => {
     expect(res.reply).not.toContain('404');
     expect(res.reply).not.toContain('429');
   });
+
+  it('18. Repetição de fala por voz ("colocar para colocar shampoo e condicionador no dia um todo mês na lista de compras de higiene")', async () => {
+    const { state, adapter } = createMockHarness();
+    const res = await runMeridianOfflineEngine(
+      'colocar para colocar shampoo e condicionador no dia um todo mês na lista de compras de higiene',
+      { now: FIXED_NOW, adapter }
+    );
+
+    expect(res.intent).toBe('create_reminder');
+    const rem = state.reminders[0];
+    expect(rem.title).toBe('Shampoo e condicionador');
+    expect(rem.diaDoMes).toBe(1);
+    expect(rem.recurrence).toBe('Mensal');
+    expect(rem.recorrenteContinuo).toBe(true);
+    expect(rem.date).toBe('2027-01-01');
+    const list = state.reminderLists.find((l) => l.id === rem.listId);
+    expect(list?.name).toBe('Compras de Higiene');
+  });
+
+  it('19. Ordem invertida com lista no início ("na lista de compras de higiene coloca shampoo e condicionador no dia primeiro a cada mês")', async () => {
+    const { state, adapter } = createMockHarness();
+    const res = await runMeridianOfflineEngine(
+      'na lista de compras de higiene coloca shampoo e condicionador no dia primeiro a cada mês',
+      { now: FIXED_NOW, adapter }
+    );
+
+    expect(res.intent).toBe('create_reminder');
+    const rem = state.reminders[0];
+    expect(rem.title).toBe('Shampoo e condicionador');
+    expect(rem.diaDoMes).toBe(1);
+    expect(rem.recurrence).toBe('Mensal');
+    expect(rem.recorrenteContinuo).toBe(true);
+    expect(rem.date).toBe('2027-01-01');
+    const list = state.reminderLists.find((l) => l.id === rem.listId);
+    expect(list?.name).toBe('Compras de Higiene');
+  });
 });

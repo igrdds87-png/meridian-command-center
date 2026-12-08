@@ -34,6 +34,7 @@ import {
   formatRecurrenceSummary,
   formatWeeklyRecurrenceLabel,
   getGreetingByHour,
+  getNextWeeklyOccurrenceDate,
   isDateOverdue,
 } from '../../utils/dates';
 import {
@@ -508,28 +509,53 @@ export async function runMeridianOfflineEngine(
   }
 
   // =========================================================================
-  // 7. CRIAR LEMBRETE (COM ROTEAMENTO EXATO DE LISTA E RECORRÊNCIA)
+  // 7. CRIAR LEMBRETE (PARSER SUBTRATIVO + ROTEAMENTO EXATO DE LISTA)
   // =========================================================================
   const isReminderWrite =
-    /^(?:adicionar|adiciona|adicione|criar|cria|crie|colocar|coloca|coloque|botar|bota|bote|lembrar|lembra|lembre|me lembra|me lembre|anotar|anota|anote)\b/.test(
+    /^(?:adicionar|adiciona|adicione|criar|cria|crie|colocar|coloca|coloque|botar|bota|bote|lembrar|lembra|lembre|me lembra|me lembre|anotar|anota|anote|inserir|insere)\b/.test(
       normalized
-    ) || /\b(?:novo lembrete|cria um lembrete|criar lembrete|adiciona na lista|coloca na lista)\b/.test(normalized);
+    ) ||
+    /\b(?:novo lembrete|cria um lembrete|criar lembrete|adiciona na lista|coloca na lista|na lista\s+(?:de\s+)?)\b/.test(
+      normalized
+    ) &&
+      !/^(?:mostra|mostrar|exibe|exibir|ver|quais|qual|lista\s+os|o\s+que)\b/.test(normalized);
 
   if (isReminderWrite) {
-    const extracted = extractReminderEntities(cleaned, snapshot.reminderLists, now);
+    const existingListNames = snapshot.reminderLists.map((l) => l.name);
+    const extracted = extractReminderEntities(cleaned, existingListNames, now);
 
-    let listId = extracted.existingListId;
-    let listName = extracted.lista;
+    const targetListKey = stripAccents(extracted.lista || 'Geral');
+    const matchedList = snapshot.reminderLists.find((l) => stripAccents(l.name) === targetListKey);
+
+    let listId = matchedList?.id || null;
+    let listName = matchedList?.name || extracted.lista || 'Geral';
     let createdNewListId: string | null = null;
 
     if (!listId) {
-      const created = await adapter.saveReminderList(extracted.lista, 'graphite');
+      const created = await adapter.saveReminderList(listName, 'graphite');
       listId = created.id;
       listName = created.name;
       createdNewListId = created.id;
     }
 
-    const ruleMap: Record<typeof extracted.temporal.recorrencia, RecurrenceRule> = {
+    const weekdayNameToNum: Record<string, number> = {
+      domingo: 0,
+      segunda: 1,
+      terca: 2,
+      quarta: 3,
+      quinta: 4,
+      sexta: 5,
+      sabado: 6,
+    };
+    const weekdayNums = Array.from(
+      new Set(
+        (extracted.diasSemanaRecorrentes || [])
+          .map((d) => weekdayNameToNum[stripAccents(d)])
+          .filter((n): n is number => Number.isInteger(n))
+      )
+    );
+
+    const ruleMap: Record<typeof extracted.recorrencia, RecurrenceRule> = {
       nenhuma: 'Nenhuma',
       diaria: 'Diária',
       semanal: 'Semanal',
@@ -538,45 +564,58 @@ export async function runMeridianOfflineEngine(
     };
 
     const recurrenceConfig: RecurrenceConfig =
-      extracted.temporal.recorrencia === 'mensal'
+      extracted.recorrencia === 'mensal'
         ? {
             frequency: 'monthly',
-            ...(extracted.temporal.diaDoMes ? { dayOfMonth: extracted.temporal.diaDoMes } : {}),
+            ...(extracted.diaDoMes ? { dayOfMonth: extracted.diaDoMes } : {}),
           }
-        : extracted.temporal.recorrencia === 'semanal'
-          ? { frequency: 'weekly', weekdays: extracted.temporal.diasSemanaRecorrentes }
-          : extracted.temporal.recorrencia === 'diaria'
+        : extracted.recorrencia === 'semanal'
+          ? { frequency: 'weekly', weekdays: weekdayNums }
+          : extracted.recorrencia === 'diaria'
             ? { frequency: 'daily' }
-            : extracted.temporal.recorrencia === 'anual'
+            : extracted.recorrencia === 'anual'
               ? { frequency: 'yearly' }
               : { frequency: 'none' };
 
+    const finalDate =
+      extracted.recorrencia === 'semanal' && weekdayNums.length > 0
+        ? getNextWeeklyOccurrenceDate(weekdayNums, todayStr, false)
+        : extracted.dataInicio;
+
+    const prioMap: Record<typeof extracted.prioridade, Reminder['priority']> = {
+      baixa: 'Baixa',
+      normal: 'Normal',
+      alta: 'Alta',
+    };
+
     const saved = await adapter.saveReminder({
-      title: extracted.titulo,
+      title: extracted.titulo || 'Lembrete',
       description: '',
-      date: extracted.temporal.dataInicio,
-      time: extracted.temporal.horario,
-      priority: extracted.prioridade,
+      date: finalDate,
+      time: extracted.horario || '',
+      priority: prioMap[extracted.prioridade],
       listId,
-      recurrence: ruleMap[extracted.temporal.recorrencia],
+      recurrence: ruleMap[extracted.recorrencia],
       recurrenceConfig,
-      ...(extracted.temporal.diaDoMes ? { diaDoMes: extracted.temporal.diaDoMes } : {}),
-      ...(extracted.temporal.diasSemanaRecorrentes.length > 0
-        ? { diasSemanaRecorrentes: extracted.temporal.diasSemanaRecorrentes }
-        : {}),
-      ...(extracted.temporal.recorrenteContinuo ? { recorrenteContinuo: true } : {}),
+      ...(extracted.diaDoMes ? { diaDoMes: extracted.diaDoMes } : {}),
+      ...(weekdayNums.length > 0 ? { diasSemanaRecorrentes: weekdayNums } : {}),
+      ...(extracted.recorrenteContinuo ? { recorrenteContinuo: true } : {}),
       completed: false,
       completedAt: null,
     });
 
-    const reply = formatReminderCreatedReply(extracted, listName);
+    const reply = formatReminderCreatedReply(
+      { ...extracted, dataInicio: finalDate },
+      listName,
+      weekdayNums
+    );
     return {
       reply,
       actionSummary: reply,
       intent: 'create_reminder',
       data: {
         reminder: saved,
-        extracted,
+        extracted: { ...extracted, dataInicio: finalDate },
         lista: listName,
       },
       undo: async () => {
