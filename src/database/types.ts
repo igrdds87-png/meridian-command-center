@@ -162,6 +162,7 @@ export interface UserPreferences {
   academicPortalUrl: string;
   privacyModeDefault: boolean;
   pinConfig: PinConfig;
+  groqApiKey?: string;
   geminiApiKey?: string;
   ttsExtraApiKey?: string;
   ttsAzureRegion?: string;

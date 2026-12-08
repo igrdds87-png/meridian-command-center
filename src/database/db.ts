@@ -69,6 +69,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   assistantUrl: DEFAULT_ASSISTANT_URL,
   academicPortalUrl: AVA_CEAP_URL,
   privacyModeDefault: false,
+  groqApiKey: '',
   geminiApiKey: '',
   ttsExtraApiKey: '',
   ttsAzureRegion: 'brazilsouth',

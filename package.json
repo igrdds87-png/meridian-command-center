@@ -9,7 +9,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@mlc-ai/web-llm": "^0.2.89",
     "fuse.js": "^7.5.0",
     "idb": "^8.0.0",
     "lucide-react": "^0.468.0",

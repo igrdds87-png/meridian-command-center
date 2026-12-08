@@ -301,6 +301,7 @@ function sanitizePreferences(raw: unknown): UserPreferences {
   const p = raw as Record<string, unknown>;
   const assistantRaw = asCleanStr(p.assistantUrl, 500);
   const portalRaw = asCleanStr(p.academicPortalUrl, 500);
+  const groqKeyRaw = asCleanStr(p.groqApiKey, 200);
   const geminiKeyRaw = asCleanStr(p.geminiApiKey, 200);
   const ttsExtraKeyRaw = asCleanStr(p.ttsExtraApiKey, 200);
   const ttsAzureRegionRaw = asCleanStr(p.ttsAzureRegion, 40, 'brazilsouth');
@@ -309,6 +310,7 @@ function sanitizePreferences(raw: unknown): UserPreferences {
     assistantUrl: isSafeHttpsUrl(assistantRaw) ? assistantRaw : '',
     academicPortalUrl: isSafeHttpsUrl(portalRaw) ? portalRaw : '',
     privacyModeDefault: Boolean(p.privacyModeDefault),
+    groqApiKey: groqKeyRaw,
     geminiApiKey: geminiKeyRaw,
     ttsExtraApiKey: ttsExtraKeyRaw,
     ttsAzureRegion: ttsAzureRegionRaw || 'brazilsouth',
@@ -738,6 +740,11 @@ export async function applyImportedBackup(
       mode === 'replace'
         ? payload.data.userPreferences.privacyModeDefault
         : currentPrefs.privacyModeDefault,
+    groqApiKey:
+      typeof payload.data.userPreferences.groqApiKey === 'string' &&
+      payload.data.userPreferences.groqApiKey.trim().length > 0
+        ? payload.data.userPreferences.groqApiKey.trim()
+        : currentPrefs.groqApiKey || '',
     geminiApiKey:
       typeof payload.data.userPreferences.geminiApiKey === 'string' &&
       payload.data.userPreferences.geminiApiKey.trim().length > 0

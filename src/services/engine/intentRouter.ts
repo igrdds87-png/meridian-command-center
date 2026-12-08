@@ -39,7 +39,11 @@ import {
   isValidTimeStr,
 } from '../../utils/dates';
 import { resolveListName, stripAccents } from './listResolver';
-import { runLocalLlmCommand, type LocalLlmCommandOutput } from './localLlmService';
+import {
+  getStoredGroqApiKey,
+  runGroqLlmCommand,
+  type GroqLlmCommandOutput,
+} from './groqLlmService';
 
 export interface MeridianEngineResult {
   reply: string;
@@ -136,61 +140,64 @@ const WEEKDAY_NAME_TO_NUM: Record<string, number> = {
   sabado: 6,
 };
 
-function isLikelyQueryPhrase(userMessage: string): boolean {
-  const norm = stripAccents(userMessage);
-  return /\b(?:qual|quais|quanto|quando|onde|como|tem|atrasad|saldo|resumo|bom dia|boa tarde|boa noite|mostra|ver|agenda hoje|agenda amanha|roteiro|viagem|prova|pdf|busca)\b/.test(
-    norm
-  );
-}
-
-function buildLocalLlmSystemPrompt(
-  now: Date,
-  snapshot: MeridianSnapshot,
-  includeStateSummary: boolean
-): string {
+function buildGroqSystemPrompt(now: Date, snapshot: MeridianSnapshot): string {
   const todayStr = formatLocalDate(now);
   const tomorrowStr = addDays(todayStr, 1);
   const timeStr = formatLocalTime(now);
   const weekday = now.toLocaleDateString('pt-BR', { weekday: 'long' });
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const listNames = snapshot.reminderLists.map((l) => l.name);
+  const listNameById = new Map(snapshot.reminderLists.map((l) => [l.id, l.name]));
 
-  let stateBlock = '';
-  if (includeStateSummary) {
-    const overdue = snapshot.reminders
-      .filter((r) => !r.completed && Boolean(r.date && isDateOverdue(r.date, r.time)))
-      .map((r) => r.title);
-    const todayEvts = snapshot.calendarEvents
-      .filter((e) => e.date === todayStr || e.date === tomorrowStr)
-      .map((e) => `${e.title} (${e.date}${e.startTime ? ` ${e.startTime}` : ''})`);
-    const income = getIncomeForMonth(snapshot.finance.incomeConfig, currentMonth);
-    const items = getExpensesForMonth(
-      snapshot.finance.expenses,
-      currentMonth,
-      snapshot.finance.statuses
-    );
-    const sum = calculateMonthSummary(items, income);
-    const openActs = snapshot.academicActivities
-      .filter((a) => a.status !== 'Concluído' && a.status !== 'Cancelado')
-      .slice(0, 4)
-      .map((a) => `${a.title} (${a.dueDate || a.date})`);
-    const trip = snapshot.trips[0]
-      ? `${snapshot.trips[0].title} (${snapshot.trips[0].dateRange})`
-      : 'nenhuma';
+  const overdue = snapshot.reminders
+    .filter((r) => !r.completed && Boolean(r.date && isDateOverdue(r.date, r.time)))
+    .slice(0, 8)
+    .map((r) => `${r.title} (${listNameById.get(r.listId) || 'Geral'}, ${r.date})`);
+  const openRems = snapshot.reminders
+    .filter((r) => !r.completed)
+    .slice(0, 10)
+    .map((r) => `${r.title} (${listNameById.get(r.listId) || 'Geral'}${r.date ? `, ${r.date}` : ''})`);
+  const upcomingEvts = snapshot.calendarEvents
+    .filter((e) => e.date >= todayStr)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 6)
+    .map((e) => `${e.title} (${e.date}${e.startTime ? ` ${e.startTime}` : ''})`);
+  const income = getIncomeForMonth(snapshot.finance.incomeConfig, currentMonth);
+  const items = getExpensesForMonth(
+    snapshot.finance.expenses,
+    currentMonth,
+    snapshot.finance.statuses
+  );
+  const sum = calculateMonthSummary(items, income);
+  const openActs = snapshot.academicActivities
+    .filter((a) => a.status !== 'Concluído' && a.status !== 'Cancelado')
+    .slice(0, 6)
+    .map((a) => `${a.title} (${a.type}, ${a.dueDate || a.date})`);
+  const pdfName = snapshot.officialCalendarPdf?.filename || 'nenhum';
+  const activeTrip = snapshot.trips[0]
+    ? `${snapshot.trips[0].title} (${snapshot.trips[0].dateRange}, ${snapshot.trips[0].days.length} dias)`
+    : 'nenhuma';
 
-    stateBlock = `\nESTADO INTERNO ATUAL (use para responder consultas):
+  return `Você é Meridian, assistente pessoal do Senhor Igor (elegante, direta, precisa).
+Tolere erros de transcrição de voz (ex.: "Miridia"="Meridian", "lembret"="lembrete", "ou lembrete"="um lembrete", auto-correções no meio da frase).
+Data atual: ${todayStr} (${weekday}), amanhã: ${tomorrowStr}, hora: ${timeStr}.
+Listas de lembretes existentes no IndexedDB: ${JSON.stringify(listNames)}.
+
+ESTADO INTERNO ATUAL (use para consultas):
 - Lembretes atrasados: ${JSON.stringify(overdue)}
-- Saldo previsto em ${currentMonth}: ${formatCurrency(sum.saldoPrevisto)} (pendente: ${formatCurrency(sum.totalIgorPendente)})
-- Agenda hoje/amanhã: ${JSON.stringify(todayEvts)}
-- Faculdade: ${JSON.stringify(openActs)}
-- Viagem ativa: ${trip}`;
-  }
+- Lembretes ativos: ${JSON.stringify(openRems)}
+- Finanças (${currentMonth}): saldo previsto ${formatCurrency(sum.saldoPrevisto)}, falta pagar ${formatCurrency(sum.totalIgorPendente)}, pago ${formatCurrency(sum.totalIgorPago)}
+- Próximos compromissos Agenda: ${JSON.stringify(upcomingEvts)}
+- Faculdade: ${JSON.stringify(openActs)} | PDF acadêmico salvo: ${pdfName}
+- Viagem ativa: ${activeTrip}
 
-  return `Você é Meridian, assistente pessoal do Senhor Igor. Tolere erros de transcrição de voz (ex.: "Miridia"="Meridian", "lembret"="lembrete", "ou lembrete"="um lembrete", auto-correções de fala).
-Data atual: ${todayStr} (${weekday}), hora: ${timeStr}.
-Listas de lembretes existentes: ${JSON.stringify(listNames)}.${stateBlock}
+REGRAS OBRIGATÓRIAS:
+- Responda EXCLUSIVAMENTE com um objeto JSON válido, sem texto antes, sem texto depois e sem blocos de markdown.
+- "titulo" deve ser curto e limpo (SEM datas, horários, verbos de comando ou nome da lista). Se houver auto-correção na fala, use a última versão dita pelo usuário.
+- Extraia "valor" numérico quando citado, além de "recorrencia", "diaDoMes", "diasSemanaRecorrentes" e "recorrenteContinuo".
+- Nunca desvie silenciosamente uma lista pedida para outra; use "Geral" apenas se nenhuma lista for citada.
 
-Responda EXCLUSIVAMENTE com um objeto JSON válido, sem texto antes, sem texto depois e sem blocos de markdown, neste formato exato:
+Formato JSON exato:
 {
   "acao": "criar_lembrete | concluir_lembrete | excluir_lembrete | registrar_financa | criar_evento | consultar",
   "dados": {
@@ -222,27 +229,28 @@ Saída: {"acao":"registrar_financa","dados":{"titulo":"Almoço","lista":null,"va
 }
 
 /**
- * Motor ESTRITO WebLLM + Fuse.js.
+ * Motor ESTRITO Groq + Fuse.js.
  * Regra Fail-Fast: sem regex, sem fallback silencioso.
- * Qualquer falha de WebGPU, download, worker ou JSON lança `[ERRO WEBLLM]: ...`
- * e bloqueia qualquer escrita no IndexedDB.
+ * Qualquer falha de chave, rede, HTTP ou JSON propaga erro explícito e bloqueia escritas no IndexedDB.
  */
-export async function runMeridianWebLlmEngine(
+export async function runMeridianGroqEngine(
   userMessage: string,
   options?: {
+    apiKey?: string;
     now?: Date;
     adapter?: MeridianEngineAdapter;
     onProgress?: (statusText: string) => void;
     llmRunner?: (
       systemPrompt: string,
       userMsg: string,
+      apiKey: string,
       onProgress?: (status: string) => void
-    ) => Promise<LocalLlmCommandOutput>;
+    ) => Promise<GroqLlmCommandOutput>;
   }
 ): Promise<MeridianEngineResult> {
   const cleanMsg = String(userMessage || '').trim();
   if (!cleanMsg) {
-    throw new Error('[ERRO WEBLLM]: Comando vazio.');
+    throw new Error('[ERRO GROQ]: Comando vazio.');
   }
 
   const now = options?.now || new Date();
@@ -251,17 +259,24 @@ export async function runMeridianWebLlmEngine(
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const snapshot = await adapter.loadAllData();
 
-  const runner = options?.llmRunner || runLocalLlmCommand;
-  const systemPrompt = buildLocalLlmSystemPrompt(now, snapshot, isLikelyQueryPhrase(cleanMsg));
+  const effectiveKey = getStoredGroqApiKey(options?.apiKey || snapshot.userPreferences.groqApiKey);
+  if (!effectiveKey && !options?.llmRunner) {
+    throw new Error(
+      'Configure sua chave gratuita da Groq (console.groq.com) em Configurações para ativar o motor de comandos, Senhor Igor.'
+    );
+  }
+
+  const runner = options?.llmRunner || runGroqLlmCommand;
+  const systemPrompt = buildGroqSystemPrompt(now, snapshot);
 
   // Fail-Fast: qualquer erro aqui propaga imediatamente sem gravar nada no IndexedDB
-  const plan = await runner(systemPrompt, cleanMsg, options?.onProgress);
+  const plan = await runner(systemPrompt, cleanMsg, effectiveKey, options?.onProgress);
   const d = plan.dados || {};
 
   if (plan.acao === 'criar_lembrete') {
     const titulo = capitalizeFirst(String(d.titulo || '').trim());
     if (!titulo) {
-      throw new Error('[ERRO WEBLLM]: O JSON retornado para criar_lembrete não contém um título válido.');
+      throw new Error('[ERRO GROQ]: O JSON retornado para criar_lembrete não contém um título válido.');
     }
 
     const existingNames = snapshot.reminderLists.map((l) => l.name);
@@ -389,7 +404,7 @@ export async function runMeridianWebLlmEngine(
     const target = findBestReminderMatch(snapshot.reminders, String(d.titulo || ''), true);
     if (!target) {
       throw new Error(
-        `[ERRO WEBLLM]: Nenhum lembrete em aberto encontrado para "${String(d.titulo || '')}".`
+        `[ERRO GROQ]: Nenhum lembrete em aberto encontrado para "${String(d.titulo || '')}".`
       );
     }
     const res = await adapter.toggleReminderCompleted(target);
@@ -412,7 +427,7 @@ export async function runMeridianWebLlmEngine(
     const target = findBestReminderMatch(snapshot.reminders, String(d.titulo || ''), false);
     if (!target) {
       throw new Error(
-        `[ERRO WEBLLM]: Nenhum lembrete encontrado para exclusão com "${String(d.titulo || '')}".`
+        `[ERRO GROQ]: Nenhum lembrete encontrado para exclusão com "${String(d.titulo || '')}".`
       );
     }
     await adapter.deleteReminder(target.id);
@@ -430,7 +445,7 @@ export async function runMeridianWebLlmEngine(
   if (plan.acao === 'registrar_financa') {
     const valor = Number(d.valor);
     if (!Number.isFinite(valor) || valor <= 0) {
-      throw new Error('[ERRO WEBLLM]: O JSON retornado para registrar_financa não contém um valor numérico válido.');
+      throw new Error('[ERRO GROQ]: O JSON retornado para registrar_financa não contém um valor numérico válido.');
     }
     const prevFinance = structuredClone(snapshot.finance);
     const descricao = capitalizeFirst(String(d.titulo || d.categoriaFinanca || 'Lançamento').trim());
@@ -504,7 +519,7 @@ export async function runMeridianWebLlmEngine(
   if (plan.acao === 'criar_evento') {
     const titulo = capitalizeFirst(String(d.titulo || '').trim());
     if (!titulo) {
-      throw new Error('[ERRO WEBLLM]: O JSON retornado para criar_evento não contém título.');
+      throw new Error('[ERRO GROQ]: O JSON retornado para criar_evento não contém título.');
     }
     const dateStr = isValidDateStr(d.dataInicio) ? String(d.dataInicio) : todayStr;
     const horaInicio = isValidTimeStr(d.horario) ? String(d.horario) : '';
@@ -533,7 +548,7 @@ export async function runMeridianWebLlmEngine(
   if (plan.acao === 'consultar') {
     const reply = sanitizeReplyText(plan.resposta || '');
     if (!reply) {
-      throw new Error('[ERRO WEBLLM]: O modelo retornou ação "consultar" sem texto de resposta.');
+      throw new Error('[ERRO GROQ]: O modelo retornou ação "consultar" sem texto de resposta.');
     }
     return {
       reply,
@@ -541,5 +556,5 @@ export async function runMeridianWebLlmEngine(
     };
   }
 
-  throw new Error(`[ERRO WEBLLM]: Ação não suportada retornada pelo modelo: "${String(plan.acao)}".`);
+  throw new Error(`[ERRO GROQ]: Ação não suportada retornada pelo modelo: "${String(plan.acao)}".`);
 }

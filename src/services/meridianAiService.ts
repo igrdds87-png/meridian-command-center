@@ -1,4 +1,17 @@
-import { runMeridianWebLlmEngine } from './engine/intentRouter';
+import { runMeridianGroqEngine } from './engine/intentRouter';
+import {
+  getStoredGroqApiKey,
+  sanitizeGroqApiKey,
+  saveStoredGroqApiKey,
+  testGroqApiKey,
+} from './engine/groqLlmService';
+
+export {
+  getStoredGroqApiKey,
+  sanitizeGroqApiKey,
+  saveStoredGroqApiKey,
+  testGroqApiKey,
+};
 
 export function sanitizeGeminiApiKey(raw: string): string {
   return String(raw || '').replace(/[\s\r\n"']/g, '').trim();
@@ -10,28 +23,26 @@ export interface MeridianAiResult {
   undo?: () => Promise<void>;
 }
 
-/**
- * Informa o modo ativo do motor da Inteligência Meridian.
- */
 export async function testGeminiApiKey(
   _rawApiKey: string
 ): Promise<{ ok: boolean; message: string }> {
   return {
     ok: true,
-    message: 'Modo Estrito WebLLM (Qwen2.5-1.5B WebGPU f16/f32 + Fuse.js)',
+    message: 'Motor de comandos ativo via Groq (use o campo Chave API Groq acima).',
   };
 }
 
 /**
  * Ponto de entrada principal da Inteligência Meridian.
- * Modo estrito WebLLM + Fuse.js: sem regex e sem fallback silencioso.
+ * Opera exclusivamente via API gratuita da Groq + Fuse.js (Fail-Fast, sem regex).
  */
 export async function askMeridianAssistant(
   userMessage: string,
-  _apiKey: string,
+  groqApiKey: string,
   options?: { onProgress?: (status: string) => void }
 ): Promise<MeridianAiResult> {
-  const res = await runMeridianWebLlmEngine(userMessage, {
+  const res = await runMeridianGroqEngine(userMessage, {
+    apiKey: groqApiKey,
     onProgress: options?.onProgress,
   });
   return {

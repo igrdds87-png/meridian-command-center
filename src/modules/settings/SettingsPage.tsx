@@ -1,4 +1,11 @@
-import { sanitizeGeminiApiKey, testGeminiApiKey } from '../../services/meridianAiService';
+import {
+  getStoredGroqApiKey,
+  sanitizeGeminiApiKey,
+  sanitizeGroqApiKey,
+  saveStoredGroqApiKey,
+  testGeminiApiKey,
+  testGroqApiKey,
+} from '../../services/meridianAiService';
 import {
   getSavedNeuralVoiceMode,
   saveNeuralVoiceMode,
@@ -94,6 +101,14 @@ export function SettingsPage() {
   // Links Principais & Inteligência Meridian (API Gemini)
   const [assistantUrl, setAssistantUrl] = useState(data.userPreferences.assistantUrl);
   const [portalUrl, setPortalUrl] = useState(data.userPreferences.academicPortalUrl);
+  const [groqApiKey, setGroqApiKey] = useState(
+    () => data.userPreferences.groqApiKey || getStoredGroqApiKey()
+  );
+  const [showGroqKey, setShowGroqKey] = useState(false);
+  const [testingGroq, setTestingGroq] = useState(false);
+  const [groqTestResult, setGroqTestResult] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
   const [geminiApiKey, setGeminiApiKey] = useState(data.userPreferences.geminiApiKey || '');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [testingGemini, setTestingGemini] = useState(false);
@@ -106,6 +121,37 @@ export function SettingsPage() {
   const [previewingVoice, setPreviewingVoice] = useState(false);
   const [voicePreviewNotice, setVoicePreviewNotice] = useState('');
   const [voicePreviewProgress, setVoicePreviewProgress] = useState('');
+
+  const handleSaveGroqKey = async () => {
+    const clean = sanitizeGroqApiKey(groqApiKey);
+    setGroqApiKey(clean);
+    setGroqTestResult(null);
+    saveStoredGroqApiKey(clean);
+    await saveUserPreferences({
+      ...data.userPreferences,
+      groqApiKey: clean,
+    });
+    await refreshData();
+    showToast(
+      clean
+        ? 'Chave API Groq salva localmente e sincronizada na nuvem criptografada.'
+        : 'Chave API Groq removida.',
+      'success'
+    );
+  };
+
+  const handleTestGroqKey = async () => {
+    const clean = sanitizeGroqApiKey(groqApiKey);
+    setGroqApiKey(clean);
+    setTestingGroq(true);
+    setGroqTestResult(null);
+    try {
+      const res = await testGroqApiKey(clean);
+      setGroqTestResult(res);
+    } finally {
+      setTestingGroq(false);
+    }
+  };
 
   const handleSaveGeminiKey = async () => {
     const clean = sanitizeGeminiApiKey(geminiApiKey);
@@ -636,6 +682,116 @@ export function SettingsPage() {
             </button>
           </div>
         </div>
+      </section>
+
+      {/* INTELIGÊNCIA MERIDIAN — MOTOR GROQ (RESPOSTA INSTANTÂNEA, CUSTO R$ 0,00) */}
+      <section className="card" style={{ padding: 20 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600 }}>
+              Chave API Groq (Inteligência Meridian)
+            </h2>
+            <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              Motor gratuito <code>llama-3.3-70b-versatile</code> com cascata anti-404 e blindagem{' '}
+              <code>Fuse.js</code>. A chave fica salva localmente e sincronizada em AES-256-GCM.
+            </p>
+          </div>
+          <a
+            href="https://console.groq.com/keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-secondary"
+            style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}
+          >
+            <span>Gerar chave gratuita</span>
+            <ExternalLink size={13} />
+          </a>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 260px' }}>
+            <input
+              type={showGroqKey ? 'text' : 'password'}
+              className="input"
+              value={groqApiKey}
+              onChange={(e) => setGroqApiKey(e.target.value)}
+              placeholder="Cole sua chave gsk_... do console.groq.com"
+              autoComplete="off"
+              style={{ paddingRight: 40 }}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setShowGroqKey((v) => !v)}
+              aria-label={showGroqKey ? 'Ocultar chave Groq' : 'Mostrar chave Groq'}
+              style={{
+                position: 'absolute',
+                right: 4,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                width: 30,
+                height: 30,
+              }}
+            >
+              {showGroqKey ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
+
+          <button type="button" className="btn btn-primary" onClick={() => void handleSaveGroqKey()}>
+            Salvar chave
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={testingGroq || !groqApiKey.trim()}
+            onClick={() => void handleTestGroqKey()}
+          >
+            {testingGroq ? 'Testando...' : 'Testar conexão'}
+          </button>
+
+          {groqApiKey.trim() && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setGroqApiKey('');
+                setGroqTestResult(null);
+                saveStoredGroqApiKey('');
+                void saveUserPreferences({
+                  ...data.userPreferences,
+                  groqApiKey: '',
+                }).then(() => {
+                  void refreshData();
+                  showToast('Chave API Groq removida.', 'info');
+                });
+              }}
+            >
+              Remover
+            </button>
+          )}
+        </div>
+
+        {groqTestResult && (
+          <p
+            style={{
+              margin: '10px 0 0',
+              fontSize: '0.8rem',
+              color: groqTestResult.ok ? 'var(--accent-bronze-active)' : 'var(--status-danger)',
+            }}
+          >
+            {groqTestResult.message}
+          </p>
+        )}
       </section>
 
       {/* INTELIGÊNCIA MERIDIAN (API GEMINI — CUSTO R$ 0,00) */}

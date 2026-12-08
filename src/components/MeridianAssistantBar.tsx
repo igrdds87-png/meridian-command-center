@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
-import { askMeridianAssistant } from '../services/meridianAiService';
+import { askMeridianAssistant, getStoredGroqApiKey } from '../services/meridianAiService';
 import {
   speakMeridianNeural,
   stopMeridianVoice,
@@ -124,8 +124,9 @@ export function MeridianAssistantBar() {
       }
 
       try {
-        const apiKey = data.userPreferences.geminiApiKey || '';
-        const res = await askMeridianAssistant(clean, apiKey, {
+        const groqKey = getStoredGroqApiKey(data.userPreferences.groqApiKey);
+        const geminiKey = data.userPreferences.geminiApiKey || '';
+        const res = await askMeridianAssistant(clean, groqKey, {
           onProgress: (msg) => setVoiceProgress(msg),
         });
         setInput('');
@@ -137,7 +138,7 @@ export function MeridianAssistantBar() {
         if (!mutedSpeech) {
           setVoiceNotice('');
           setVoiceProgress('');
-          void speakMeridianNeural(res.reply, apiKey, {
+          void speakMeridianNeural(res.reply, geminiKey, {
             onProgress: (msg) => setVoiceProgress(msg),
             onAudioStart: () => {
               setVoiceProgress('');
@@ -168,13 +169,20 @@ export function MeridianAssistantBar() {
         setVoiceProgress('');
         setReplyText('');
         setErrorText(
-          err instanceof Error ? err.message : '[ERRO WEBLLM]: Falha desconhecida ao processar comando.'
+          err instanceof Error ? err.message : '[ERRO GROQ]: Falha desconhecida ao processar comando.'
         );
       } finally {
         setThinking(false);
       }
     },
-    [data.userPreferences.geminiApiKey, mutedSpeech, refreshData, stopListening, thinking]
+    [
+      data.userPreferences.geminiApiKey,
+      data.userPreferences.groqApiKey,
+      mutedSpeech,
+      refreshData,
+      stopListening,
+      thinking,
+    ]
   );
 
   const startListening = useCallback(() => {
