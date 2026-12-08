@@ -115,27 +115,36 @@ const VALID_ACTIONS = new Set<LocalLlmCommandOutput['acao']>([
   'consultar',
 ]);
 
+function extractJson(raw: string): string {
+  const withoutFences = String(raw || '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+
+  const firstBrace = withoutFences.indexOf('{');
+  const lastBrace = withoutFences.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    throw new Error(
+      `Nenhum objeto JSON encontrado na resposta do modelo. Trecho bruto: "${withoutFences.slice(0, 180)}"`
+    );
+  }
+  return withoutFences.slice(firstBrace, lastBrace + 1);
+}
+
 function parseStrictJsonOutput(raw: string): LocalLlmCommandOutput {
   const trimmed = String(raw || '').trim();
   if (!trimmed) {
     throw new Error('O modelo retornou uma resposta vazia.');
   }
 
-  let candidate = trimmed;
-  if (!candidate.startsWith('{')) {
-    const first = candidate.indexOf('{');
-    const last = candidate.lastIndexOf('}');
-    if (first >= 0 && last > first) {
-      candidate = candidate.slice(first, last + 1);
-    }
-  }
+  const candidate = extractJson(trimmed);
 
   let obj: unknown;
   try {
     obj = JSON.parse(candidate);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`JSON inválido retornado pelo modelo (${msg}): ${trimmed.slice(0, 180)}`);
+    throw new Error(`JSON inválido retornado pelo modelo (${msg}). Trecho bruto: "${trimmed.slice(0, 180)}"`);
   }
 
   if (!obj || typeof obj !== 'object') {
@@ -174,7 +183,6 @@ export async function runLocalLlmCommand(
       ],
       temperature: 0.1,
       max_tokens: 350,
-      response_format: { type: 'json_object' },
     });
 
     const content = completion.choices?.[0]?.message?.content || '';

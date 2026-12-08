@@ -190,7 +190,7 @@ function buildLocalLlmSystemPrompt(
 Data atual: ${todayStr} (${weekday}), hora: ${timeStr}.
 Listas de lembretes existentes: ${JSON.stringify(listNames)}.${stateBlock}
 
-Retorne EXCLUSIVAMENTE um JSON válido neste formato exato:
+Responda EXCLUSIVAMENTE com um objeto JSON válido, sem texto antes, sem texto depois e sem blocos de markdown, neste formato exato:
 {
   "acao": "criar_lembrete | concluir_lembrete | excluir_lembrete | registrar_financa | criar_evento | consultar",
   "dados": {
