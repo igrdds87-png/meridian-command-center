@@ -137,10 +137,17 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
     notas: ev.notes,
   }));
 
-  // 3. Lembretes
+  // 3. Lembretes e Listas Disponíveis
+  const listNameById = new Map(snapshot.reminderLists.map((l) => [l.id, l.name]));
+  const listasDeLembretesDisponiveis = snapshot.reminderLists.map((l) => ({
+    id: l.id,
+    nome: l.name,
+  }));
+
   const lembretes = snapshot.reminders.map((r) => ({
     id: r.id,
     titulo: r.title,
+    lista: listNameById.get(r.listId) || 'Geral',
     descricao: r.description,
     data: r.date,
     hora: r.time,
@@ -187,6 +194,9 @@ export async function buildMeridianContext(): Promise<MeridianBuiltContext> {
     ``,
     `=== AGENDA ===`,
     JSON.stringify(agenda),
+    ``,
+    `=== LISTAS DE LEMBRETES DISPONÍVEIS ===`,
+    `Listas de lembretes disponíveis: ${JSON.stringify(listasDeLembretesDisponiveis.map((l) => l.nome))}`,
     ``,
     `=== LEMBRETES ===`,
     JSON.stringify(lembretes),

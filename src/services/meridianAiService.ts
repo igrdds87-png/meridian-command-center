@@ -3,8 +3,10 @@ import {
   saveCalendarEvent,
   saveFinanceData,
   saveReminder,
+  saveReminderList,
   deleteCalendarEvent,
   deleteReminder,
+  deleteReminderList,
 } from '../database/repositories';
 import type { CalendarEvent, FinanceExpense, Reminder } from '../database/types';
 import {
@@ -70,8 +72,13 @@ const MERIDIAN_BASE_SYSTEM_INSTRUCTION = `Você é Meridian, a inteligência art
   * Cinema: Fã de ficção científica, contato extraterrestre e comédias de ação. Filme favorito de referência: Interestelar. Outros favoritos: A Chegada, Projeto Hail Mary, Guerra dos Mundos, No Limite do Amanhã, Distrito 9 e a franquia Johnny English. Utiliza como filtro de qualidade notas mínimas de 3.0/5 no Letterboxd e 75% no Rotten Tomatoes.
   * Perfume de referência: Zaad tradicional, de O Boticário.
 
-4. DADOS EM TEMPO REAL DO APLICATIVO
-Analise os dados financeiros, de parcelas e de itinerário enviados abaixo pelo sistema do aplicativo para responder com precisão sobre a situação atual do Senhor Igor:`;
+4. REGRA OBRIGATÓRIA DE ROTEAMENTO DE LISTAS DE LEMBRETES
+- Ao chamar a função criar_lembrete, identifique sempre a lista ou categoria exata solicitada pelo Senhor Igor (ex.: "Higiene", "Faculdade", "Contas a Pagar", "Viagem", "Pessoal") e preencha o parâmetro categoria com esse nome exato.
+- NUNCA substitua silenciosamente a lista solicitada por outra lista existente (como "Contas a Pagar" ou a primeira lista do banco). Se a lista solicitada ainda não estiver entre as listas disponíveis, informe mesmo assim o nome exato em categoria para que o sistema a crie automaticamente.
+- Se o Senhor Igor não mencionar nenhuma lista ou categoria, use "Geral".
+
+5. DADOS EM TEMPO REAL DO APLICATIVO
+Analise os dados financeiros, de parcelas, lembretes, listas disponíveis e de itinerário enviados abaixo pelo sistema do aplicativo para responder com precisão sobre a situação atual do Senhor Igor:`;
 
 const FUNCTION_DECLARATIONS = [
   {
@@ -121,11 +128,16 @@ const FUNCTION_DECLARATIONS = [
   {
     name: 'criar_lembrete',
     description:
-      'Cria um novo lembrete na Meridian, com suporte a repetição semanal contínua em múltiplos dias da semana (ex.: toda quarta e domingo).',
+      'Cria um novo lembrete na Meridian exatamente na lista/categoria solicitada (criando a lista automaticamente se não existir), com suporte a repetição semanal contínua em múltiplos dias da semana (ex.: toda quarta e domingo).',
     parameters: {
       type: 'OBJECT',
       properties: {
         titulo: { type: 'STRING', description: 'Título limpo do lembrete (ex.: Lavar o rosto)' },
+        categoria: {
+          type: 'STRING',
+          description:
+            'Nome exato da lista ou categoria solicitada pelo usuário (ex.: Higiene, Faculdade, Contas a Pagar, Viagem). Se o usuário não mencionar lista, informe "Geral". Nunca substitua por outra lista.',
+        },
         data: { type: 'STRING', description: 'Data no formato YYYY-MM-DD (opcional se recorrente semanal)' },
         hora: { type: 'STRING', description: 'Hora no formato HH:mm (opcional)' },
         prioridade: { type: 'STRING', enum: ['Baixa', 'Normal', 'Alta'] },
@@ -287,6 +299,27 @@ async function executeFunctionCall(
 
   if (name === 'criar_lembrete') {
     const nowTs = Date.now();
+    const normalizeListName = (raw: string): string =>
+      raw
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+
+    const requestedListRaw = String(args.categoria || args.lista || '').trim();
+    const targetListName = requestedListRaw || 'Geral';
+    const targetListKey = normalizeListName(targetListName);
+
+    let resolvedList = snapshot.reminderLists.find(
+      (l) => normalizeListName(l.name) === targetListKey
+    );
+    let createdNewList = false;
+
+    if (!resolvedList) {
+      resolvedList = await saveReminderList(targetListName, 'graphite');
+      createdNewList = true;
+    }
+
     const rawDays = Array.isArray(args.diasSemanaRecorrentes)
       ? Array.from(
           new Set(
@@ -311,7 +344,7 @@ async function executeFunctionCall(
       time: typeof args.hora === 'string' ? args.hora : '',
       priority:
         args.prioridade === 'Alta' || args.prioridade === 'Baixa' ? args.prioridade : 'Normal',
-      listId: snapshot.reminderLists[0]?.id || 'list-geral',
+      listId: resolvedList.id,
       recurrence: isWeeklyRecurring ? 'Semanal' : 'Nenhuma',
       ...(isWeeklyRecurring
         ? {
@@ -327,12 +360,18 @@ async function executeFunctionCall(
     };
     await saveReminder(newRem);
     const recLabel = formatWeeklyRecurrenceLabel(rawDays);
+    const listSuffix = createdNewList
+      ? `na nova lista ${resolvedList.name}`
+      : `na lista ${resolvedList.name}`;
     return {
       summary: isWeeklyRecurring
-        ? `Lembrete recorrente "${newRem.title}" criado (${recLabel}${newRem.time ? ` às ${newRem.time}` : ''}). Próxima ocorrência em ${computedDate}.`
-        : `Lembrete "${newRem.title}" criado${newRem.date ? ` para ${newRem.date}` : ''}.`,
+        ? `Lembrete recorrente "${newRem.title}" adicionado ${listSuffix} (${recLabel}${newRem.time ? ` às ${newRem.time}` : ''}), Senhor Igor. Próxima ocorrência em ${computedDate}.`
+        : `Lembrete "${newRem.title}" adicionado ${listSuffix}${newRem.date ? ` para ${newRem.date}` : ''}, Senhor Igor.`,
       undo: async () => {
         await deleteReminder(newRem.id);
+        if (createdNewList && resolvedList) {
+          await deleteReminderList(resolvedList.id);
+        }
       },
     };
   }

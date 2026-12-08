@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface DialogProps {
@@ -30,7 +31,7 @@ export function Dialog({ open, title, onClose, children }: DialogProps) {
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="dialog-backdrop"
       role="dialog"
@@ -55,6 +56,7 @@ export function Dialog({ open, title, onClose, children }: DialogProps) {
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
