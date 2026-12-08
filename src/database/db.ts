@@ -70,6 +70,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   academicPortalUrl: AVA_CEAP_URL,
   privacyModeDefault: false,
   geminiApiKey: '',
+  ttsExtraApiKey: '',
+  ttsAzureRegion: 'brazilsouth',
   pinConfig: {
     enabled: false,
     salt: '',

@@ -284,12 +284,16 @@ function sanitizePreferences(raw: unknown): UserPreferences {
   const assistantRaw = asCleanStr(p.assistantUrl, 500);
   const portalRaw = asCleanStr(p.academicPortalUrl, 500);
   const geminiKeyRaw = asCleanStr(p.geminiApiKey, 200);
+  const ttsExtraKeyRaw = asCleanStr(p.ttsExtraApiKey, 200);
+  const ttsAzureRegionRaw = asCleanStr(p.ttsAzureRegion, 40, 'brazilsouth');
   // Por segurança, o hash do PIN não é importado silenciosamente sobre outro dispositivo
   return {
     assistantUrl: isSafeHttpsUrl(assistantRaw) ? assistantRaw : '',
     academicPortalUrl: isSafeHttpsUrl(portalRaw) ? portalRaw : '',
     privacyModeDefault: Boolean(p.privacyModeDefault),
     geminiApiKey: geminiKeyRaw,
+    ttsExtraApiKey: ttsExtraKeyRaw,
+    ttsAzureRegion: ttsAzureRegionRaw || 'brazilsouth',
     pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
   };
 }
@@ -721,6 +725,13 @@ export async function applyImportedBackup(
       payload.data.userPreferences.geminiApiKey.trim().length > 0
         ? payload.data.userPreferences.geminiApiKey.trim()
         : currentPrefs.geminiApiKey || '',
+    ttsExtraApiKey:
+      typeof payload.data.userPreferences.ttsExtraApiKey === 'string' &&
+      payload.data.userPreferences.ttsExtraApiKey.trim().length > 0
+        ? payload.data.userPreferences.ttsExtraApiKey.trim()
+        : currentPrefs.ttsExtraApiKey || '',
+    ttsAzureRegion:
+      payload.data.userPreferences.ttsAzureRegion || currentPrefs.ttsAzureRegion || 'brazilsouth',
     pinConfig: currentPrefs.pinConfig,
   };
   await tx.objectStore('userPreferences').put({ key: 'preferences', value: nextPrefs });

@@ -161,6 +161,8 @@ export interface UserPreferences {
   privacyModeDefault: boolean;
   pinConfig: PinConfig;
   geminiApiKey?: string;
+  ttsExtraApiKey?: string;
+  ttsAzureRegion?: string;
 }
 
 export interface NotificationSettings {

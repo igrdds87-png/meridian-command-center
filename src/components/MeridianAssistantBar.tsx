@@ -126,28 +126,22 @@ export function MeridianAssistantBar() {
         const apiKey = data.userPreferences.geminiApiKey || '';
         const res = await askMeridianAssistant(clean, apiKey);
         setInput('');
+        // Exibe o texto imediatamente na tela (nunca trava esperando rede de áudio)
+        setSyncingVoice(false);
+        setReplyText(res.reply);
 
-        const revealTextAndAction = () => {
-          setSyncingVoice(false);
-          setReplyText(res.reply);
-        };
-
-        if (mutedSpeech) {
-          revealTextAndAction();
-        } else {
-          // Retém a exibição visual do texto até o exato instante em que a voz inicia (onAudioStart)
-          setSyncingVoice(true);
+        if (!mutedSpeech) {
           setVoiceNotice('');
           void speakMeridianNeural(res.reply, apiKey, {
+            ttsExtraApiKey: data.userPreferences.ttsExtraApiKey,
+            ttsAzureRegion: data.userPreferences.ttsAzureRegion,
             onAudioStart: () => {
-              revealTextAndAction();
               setSpeaking(true);
             },
             onAudioEnd: () => {
               setSpeaking(false);
             },
           }).then((voiceRes) => {
-            revealTextAndAction();
             setSpeaking(false);
             if (voiceRes.fallbackReason) {
               setVoiceNotice(voiceRes.fallbackReason);
