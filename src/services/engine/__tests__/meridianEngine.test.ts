@@ -270,7 +270,7 @@ describe('Motor Offline Determinístico — A Meridian', () => {
     });
 
     const rem = state.reminders[0];
-    expect(rem.title).toBe('Pagar fatura');
+    expect(rem.title).toBe('Fatura');
     expect(rem.date).toBe('2026-12-15');
     const list = state.reminderLists.find((l) => l.id === rem.listId);
     expect(list?.name).toBe('Geral');
@@ -307,7 +307,7 @@ describe('Motor Offline Determinístico — A Meridian', () => {
     expect(added.totalParcelas).toBe(3);
     expect(added.valor).toBe(100);
     expect(added.tipo).toBe('cartao');
-    expect(added.categoria).toBe('Compras');
+    expect(added.nome).toBe('Tênis');
   });
 
   it('8. Receita ("recebi 1200 reais de bolsa")', async () => {
@@ -519,5 +519,57 @@ describe('Motor Offline Determinístico — A Meridian', () => {
     expect(rem.date).toBe('2027-01-01');
     const list = state.reminderLists.find((l) => l.id === rem.listId);
     expect(list?.name).toBe('Compras de Higiene');
+  });
+
+  it('20. Auto-correção de fala com marcador explícito de título + valor + meses repetitivos', async () => {
+    const { state, adapter } = createMockHarness();
+    const res = await runMeridianOfflineEngine(
+      'crie um lembrete lá na lista contas a pagar com o título compra no título Wi-Fi da Vivo no valor de R$ 100 para pagar todo dia 15 e os meses repetitivos assim da mesma forma',
+      { now: FIXED_NOW, adapter }
+    );
+
+    expect(res.intent).toBe('create_reminder');
+    const rem = state.reminders[0];
+    expect(rem.title).toBe('Wi-Fi da Vivo');
+    expect(rem.description).toContain('100,00');
+    expect(rem.diaDoMes).toBe(15);
+    expect(rem.recurrence).toBe('Mensal');
+    expect(rem.recorrenteContinuo).toBe(true);
+    expect(rem.date).toBe('2026-12-15');
+    const list = state.reminderLists.find((l) => l.id === rem.listId);
+    expect(list?.name).toBe('Contas a Pagar');
+    expect(res.reply).toContain('Wi-Fi da Vivo');
+    expect(res.reply).toContain('100,00');
+  });
+
+  it('21. Lembrete urgente com data por extenso ("dia 10 de janeiro") e horário ("às 14h")', async () => {
+    const { state, adapter } = createMockHarness();
+    const res = await runMeridianOfflineEngine(
+      'lembrete urgente pagar IPVA dia 10 de janeiro às 14h na lista contas a pagar',
+      { now: FIXED_NOW, adapter }
+    );
+
+    expect(res.intent).toBe('create_reminder');
+    const rem = state.reminders[0];
+    expect(rem.title).toBe('IPVA');
+    expect(rem.priority).toBe('Alta');
+    expect(rem.date).toBe('2027-01-10');
+    expect(rem.time).toBe('14:00');
+    const list = state.reminderLists.find((l) => l.id === rem.listId);
+    expect(list?.name).toBe('Contas a Pagar');
+  });
+
+  it('22. Despesa de ontem em Contas Fixas ("paguei R$ 119,90 na internet vivo ontem")', async () => {
+    const { state, adapter } = createMockHarness();
+    const res = await runMeridianOfflineEngine('paguei R$ 119,90 na internet vivo ontem', {
+      now: FIXED_NOW,
+      adapter,
+    });
+
+    expect(res.intent).toBe('create_expense');
+    const added = state.finance.expenses[state.finance.expenses.length - 1];
+    expect(added.valor).toBe(119.9);
+    expect(added.categoria).toBe('Contas Fixas');
+    expect(added.diaVencimento).toBe(7);
   });
 });

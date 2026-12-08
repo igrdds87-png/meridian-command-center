@@ -5,6 +5,7 @@ import { capitalizeFirst, stripAccents } from './normalizer';
 export interface ParsedReminderData {
   titulo: string;
   lista: string;
+  valor?: number;
   dataInicio: string; // YYYY-MM-DD
   horario?: string; // HH:mm
   recorrencia: 'nenhuma' | 'diaria' | 'semanal' | 'mensal' | 'anual';
@@ -12,6 +13,15 @@ export interface ParsedReminderData {
   diasSemanaRecorrentes?: string[];
   recorrenteContinuo: boolean;
   prioridade: 'baixa' | 'normal' | 'alta';
+}
+
+export interface ParsedFinanceData {
+  tipo: 'despesa' | 'receita';
+  descricao: string;
+  valor: number;
+  categoria: string;
+  data: string; // YYYY-MM-DD
+  parcelas: number;
 }
 
 const NUMEROS_DIA: Record<string, string> = {
@@ -25,6 +35,11 @@ const NUMEROS_DIA: Record<string, string> = {
   'vinte e nove': '29', trinta: '30', 'trinta e um': '31',
 };
 
+const MESES_PT: Record<string, number> = {
+  janeiro: 0, fevereiro: 1, marco: 2, março: 2, abril: 3, maio: 4, junho: 5,
+  julho: 6, agosto: 7, setembro: 8, outubro: 9, novembro: 10, dezembro: 11,
+};
+
 function normalizarNumerosDeDia(texto: string): string {
   return texto.replace(
     /\b(dia\s+)(vinte\s+e\s+(?:um|dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove)|trinta\s+e\s+um|primeiro|1º|um|uma|dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta)\b/gi,
@@ -35,14 +50,24 @@ function normalizarNumerosDeDia(texto: string): string {
   );
 }
 
-function capitalizarLista(nome: string): string {
-  const preposicoes = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em']);
+function formatarNomeLista(nome: string): string {
+  const preposicoes = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'a', 'o']);
   return nome
     .trim()
     .toLowerCase()
     .split(/\s+/)
     .map((p, idx) => (idx > 0 && preposicoes.has(p) ? p : p.charAt(0).toUpperCase() + p.slice(1)))
     .join(' ');
+}
+
+function formatarTituloPreservandoMarcas(texto: string): string {
+  const limpo = texto.replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (!limpo) return '';
+  return limpo.charAt(0).toUpperCase() + limpo.slice(1);
+}
+
+function toISODate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function calcularProximoDiaDoMes(dia: number, referencia: Date = new Date()): string {
@@ -58,7 +83,18 @@ function calcularProximoDiaDoMes(dia: number, referencia: Date = new Date()): st
   }
   const ultimoDiaMes = new Date(targetAno, targetMes + 1, 0).getDate();
   const diaValido = Math.min(dia, ultimoDiaMes);
-  return `${targetAno}-${String(targetMes + 1).padStart(2, '0')}-${String(diaValido).padStart(2, '0')}`;
+  return toISODate(new Date(targetAno, targetMes, diaValido));
+}
+
+function parseMonetario(rawInteiro: string, rawCentavos?: string): number {
+  const limpo = rawInteiro.replace(/\./g, '').replace(',', '.');
+  const base = parseFloat(limpo);
+  if (Number.isNaN(base)) return 0;
+  if (rawCentavos) {
+    const cents = parseInt(rawCentavos, 10);
+    if (!Number.isNaN(cents)) return Math.round((base + cents / 100) * 100) / 100;
+  }
+  return Math.round(base * 100) / 100;
 }
 
 export function extractReminderEntities(
@@ -67,51 +103,53 @@ export function extractReminderEntities(
   now: Date = new Date()
 ): ParsedReminderData {
   let working = rawInput
-    .replace(/^(?:ei\s+)?meridian[\s,:-]*/i, '')
+    .replace(/^(?:ei\s+|oi\s+|ol[áa]\s+)?meridian[\s,:-]*/i, '')
     .replace(/[.!?]+$/g, '')
     .trim();
 
   working = normalizarNumerosDeDia(working);
 
-  // 1. Extrair e REMOVER Lista/Categoria
-  let lista = 'Geral';
-  const listRegex =
-    /(?:na|para\s+a|pra|em|da|dentro\s+da)\s+lista\s+(?:de\s+|da\s+|do\s+)?([a-zA-ZÀ-ÿ0-9\s]+?)(?=\s+(?:no\s+dia|todo\s+dia|dia\s+\d+|a\s+cada|para\s+se\s+repetir|repetir|todos\s+os|[àa]s\s+\d|hoje|amanh[ãa]|com\s+prioridade|coloca|adiciona|cria|bota)|$)/i;
+  // 1. Extrair e REMOVER Prioridade
+  let prioridade: ParsedReminderData['prioridade'] = 'normal';
+  if (/\b(?:com\s+)?prioridade\s+alta\b|\burgente\b|\bimportante\b/i.test(working)) {
+    prioridade = 'alta';
+    working = working.replace(/\b(?:com\s+)?prioridade\s+alta\b|\burgente\b/gi, ' ');
+  } else if (/\b(?:com\s+)?prioridade\s+baixa\b/i.test(working)) {
+    prioridade = 'baixa';
+    working = working.replace(/\b(?:com\s+)?prioridade\s+baixa\b/gi, ' ');
+  }
 
-  const listMatch = working.match(listRegex);
-  if (listMatch && listMatch[1]) {
-    const rawListName = listMatch[1].trim();
-    const normalizedTarget = rawListName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const matchedExisting = existingLists.find(
-      (l) => l.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === normalizedTarget
-    );
-    lista = matchedExisting || capitalizarLista(rawListName);
-    working = working.replace(listMatch[0], ' ');
-  } else {
-    // Verifica se o usuário citou "em <NomeDeListaExistente>"
-    for (const existing of existingLists) {
-      const escaped = existing.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const inlineExistingRegex = new RegExp(`(?:na|no|em|para|pra)\\s+${escaped}\\b`, 'i');
-      if (inlineExistingRegex.test(working)) {
-        lista = existing;
-        working = working.replace(inlineExistingRegex, ' ');
-        break;
-      }
+  // 2. Extrair e REMOVER Valor Monetário (ex.: "no valor de R$ 100", "de 45,90 reais", "R$ 100")
+  let valor: number | undefined;
+  const valorPatterns = [
+    /(?:,?\s*(?:no\s+valor\s+de|com\s+(?:o\s+)?valor\s+de|valor\s+de|valor|custando|por))\s*R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/i,
+    /(?:,?\s*)R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/i,
+    /(?:,?\s*(?:no\s+valor\s+de|com\s+(?:o\s+)?valor\s+de|valor\s+de|valor|custando))\s*(\d+(?:[.,]\d{1,2})?)\s*(?:reais)?(?:\s+e\s+(\d{1,2})\s*centavos?)?/i,
+    /(?:,?\s*(?:de|por))\s*(\d+(?:[.,]\d{1,2})?)\s*reais(?:\s+e\s+(\d{1,2})\s*centavos?)?/i,
+  ];
+
+  for (const rx of valorPatterns) {
+    const m = working.match(rx);
+    if (m && m[1]) {
+      valor = parseMonetario(m[1], m[2]);
+      working = working.replace(m[0], ' ');
+      break;
     }
   }
 
-  // 2. Extrair e REMOVER Recorrência
+  // 3. Extrair e REMOVER Recorrência (incluindo expressões coloquiais de fala contínua)
   let recorrencia: ParsedReminderData['recorrencia'] = 'nenhuma';
   let recorrenteContinuo = false;
   let diasSemanaRecorrentes: string[] | undefined;
 
   const mensalPatterns = [
-    /(?:para\s+(?:se\s+)?)?repetir\s+todos?\s+os?\s+m[eê]s(?:es)?/gi,
-    /(?:que\s+fique\s+(?:sempre\s+)?)?(?:indo\s+)?a\s+cada\s+m[eê]s/gi,
-    /(?:de|a)\s+cada\s+m[eê]s/gi,
+    /(?:e\s+)?(?:os\s+)?meses\s+repetitivos(?:\s+assim)?(?:\s+da\s+mesma\s+forma)?/gi,
+    /(?:para\s+(?:se\s+)?)?repetir\s+(?:todos?\s+os?\s+m[eê]s(?:es)?|todo\s+m[eê]s|mensalmente|sempre|assim)/gi,
+    /(?:que\s+fique\s+(?:sempre\s+)?)?(?:indo\s+)?(?:de|a)\s+cada\s+m[eê]s/gi,
     /todos?\s+os?\s+m[eê]s(?:es)?/gi,
     /todo\s+m[eê]s/gi,
     /mensal(?:mente)?/gi,
+    /(?:assim\s+)?da\s+mesma\s+forma/gi,
   ];
 
   for (const rx of mensalPatterns) {
@@ -133,7 +171,11 @@ export function extractReminderEntities(
     );
     if (diasEncontrados) {
       diasSemanaRecorrentes = Array.from(
-        new Set(diasEncontrados.map((d) => d.toLowerCase().replace('ç', 'c').replace('á', 'a')))
+        new Set(
+          diasEncontrados.map((d) =>
+            d.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          )
+        )
       );
     }
     working = working.replace(semanalRegex, ' ');
@@ -145,17 +187,23 @@ export function extractReminderEntities(
     working = working.replace(/\btoda\s+semana\b|\bsemanal(?:mente)?\b/gi, ' ');
   }
 
-  if (/\btodos?\s+os?\s+dias\b|\bdiariamente\b/i.test(working)) {
+  if (/\btodos?\s+os?\s+dias\b|\bdiariamente\b|\btodo\s+dia\b(?!\s+\d)/i.test(working)) {
     recorrencia = 'diaria';
     recorrenteContinuo = true;
-    working = working.replace(/\btodos?\s+os?\s+dias\b|\bdiariamente\b/gi, ' ');
+    working = working.replace(/\btodos?\s+os?\s+dias\b|\bdiariamente\b|\btodo\s+dia\b(?!\s+\d)/gi, ' ');
   }
 
-  // 3. Extrair e REMOVER Data e Horário
-  let diaDoMes: number | undefined;
-  let dataInicio = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (/\btodo\s+ano\b|\banual(?:mente)?\b/i.test(working)) {
+    recorrencia = 'anual';
+    recorrenteContinuo = true;
+    working = working.replace(/\btodo\s+ano\b|\banual(?:mente)?\b/gi, ' ');
+  }
 
-  const todoDiaNumRegex = /\btodo\s+dia\s+(\d{1,2})\b/i;
+  // 4. Extrair e REMOVER Data e Horário
+  let diaDoMes: number | undefined;
+  let dataInicio = toISODate(now);
+
+  const todoDiaNumRegex = /(?:(?:para|pra)\s+pagar\s+)?\btodo\s+dia\s+(\d{1,2})\b/i;
   const todoDiaNumMatch = working.match(todoDiaNumRegex);
   if (todoDiaNumMatch) {
     diaDoMes = Math.min(31, Math.max(1, parseInt(todoDiaNumMatch[1], 10)));
@@ -166,16 +214,49 @@ export function extractReminderEntities(
     }
     working = working.replace(todoDiaNumRegex, ' ');
   } else {
-    const diaRegex = /\b(?:no\s+|pro\s+|para\s+o\s+|para\s+)?dia\s+(\d{1,2})\b/i;
-    const diaMatch = working.match(diaRegex);
-    if (diaMatch) {
-      diaDoMes = Math.min(31, Math.max(1, parseInt(diaMatch[1], 10)));
+    const diaMesNomeRegex =
+      /\b(?:no\s+)?dia\s+(\d{1,2})\s+de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/i;
+    const diaMesBarraRegex = /\b(?:no\s+)?dia\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/i;
+    const diaSimplesRegex = /\b(?:no\s+|pro\s+|para\s+o\s+|para\s+)?dia\s+(\d{1,2})\b/i;
+
+    if (diaMesNomeRegex.test(working)) {
+      const m = working.match(diaMesNomeRegex)!;
+      const d = parseInt(m[1], 10);
+      const mesIdx = MESES_PT[m[2].toLowerCase()];
+      let anoTarget = now.getFullYear();
+      const candidato = new Date(anoTarget, mesIdx, d);
+      if (candidato < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
+        anoTarget += 1;
+      }
+      diaDoMes = d;
+      dataInicio = toISODate(new Date(anoTarget, mesIdx, d));
+      working = working.replace(diaMesNomeRegex, ' ');
+    } else if (diaMesBarraRegex.test(working)) {
+      const m = working.match(diaMesBarraRegex)!;
+      const d = parseInt(m[1], 10);
+      const mesIdx = parseInt(m[2], 10) - 1;
+      const anoTarget = m[3]
+        ? m[3].length === 2
+          ? 2000 + parseInt(m[3], 10)
+          : parseInt(m[3], 10)
+        : now.getFullYear();
+      diaDoMes = d;
+      dataInicio = toISODate(new Date(anoTarget, mesIdx, d));
+      working = working.replace(diaMesBarraRegex, ' ');
+    } else if (diaSimplesRegex.test(working)) {
+      const m = working.match(diaSimplesRegex)!;
+      diaDoMes = Math.min(31, Math.max(1, parseInt(m[1], 10)));
       dataInicio = calcularProximoDiaDoMes(diaDoMes, now);
-      working = working.replace(diaRegex, ' ');
+      working = working.replace(diaSimplesRegex, ' ');
+    } else if (/\bdepois\s+de\s+amanh[ãa](?=\s|$|[,.!?])/i.test(working)) {
+      const d = new Date(now);
+      d.setDate(now.getDate() + 2);
+      dataInicio = toISODate(d);
+      working = working.replace(/\b(?:para\s+|pra\s+)?depois\s+de\s+amanh[ãa](?=\s|$|[,.!?])/gi, ' ');
     } else if (/\bamanh[ãa](?=\s|$|[,.!?])/i.test(working)) {
-      const amanha = new Date(now);
-      amanha.setDate(now.getDate() + 1);
-      dataInicio = `${amanha.getFullYear()}-${String(amanha.getMonth() + 1).padStart(2, '0')}-${String(amanha.getDate()).padStart(2, '0')}`;
+      const d = new Date(now);
+      d.setDate(now.getDate() + 1);
+      dataInicio = toISODate(d);
       working = working.replace(/\b(?:para\s+|pra\s+)?amanh[ãa](?=\s|$|[,.!?])/gi, ' ');
     } else if (/\bhoje\b/i.test(working)) {
       working = working.replace(/\b(?:para\s+|pra\s+)?hoje\b/gi, ' ');
@@ -190,56 +271,180 @@ export function extractReminderEntities(
     const mm = String(Math.min(59, parseInt(horaMatch[2] || horaMatch[3] || '0', 10))).padStart(2, '0');
     horario = `${hh}:${mm}`;
     working = working.replace(horaRegex, ' ');
+  } else if (/\b(?:ao\s+)?meio[- ]dia\b/i.test(working)) {
+    horario = '12:00';
+    working = working.replace(/\b(?:ao\s+)?meio[- ]dia\b/gi, ' ');
   }
 
-  // 4. Remover verbos de comando e repetições de fala no início e preposições soltas no final
-  let previous = '';
-  working = working.replace(/\s+/g, ' ').trim();
+  // 5. Extrair e REMOVER Lista/Categoria (priorizando listas existentes e parando antes de título/verbos)
+  let lista = 'Geral';
+  let listExtracted = false;
 
+  const sortedExisting = [...existingLists].sort((a, b) => b.length - a.length);
+  for (const existing of sortedExisting) {
+    const escaped = existing.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const existingPattern = new RegExp(
+      `(?:(?:l[áa]|a[íi]|aqui)\\s+)?(?:(?:na|para\\s+a|pra|em|da|dentro\\s+da)\\s+lista\\s+(?:de\\s+|da\\s+|do\\s+)?|(?:na|no|em|para|pra)\\s+)${escaped}\\b`,
+      'i'
+    );
+    if (existingPattern.test(working)) {
+      lista = existing;
+      working = working.replace(existingPattern, ' ');
+      listExtracted = true;
+      break;
+    }
+  }
+
+  if (!listExtracted) {
+    const listRegex =
+      /(?:(?:l[áa]|a[íi]|aqui)\s+)?(?:na|para\s+a|pra|em|da|dentro\s+da)\s+(?:lista|categoria)\s+(?:de\s+|da\s+|do\s+)?([a-zA-ZÀ-ÿ0-9\s]+?)(?=\s*(?:,|\b(?:com\s+o\s+t[íi]tulo|no\s+t[íi]tulo|o\s+t[íi]tulo|t[íi]tulo|chamado|com\s+nome)\b|\b(?:para|pra)\s+(?:pagar|comprar|colocar|botar|adicionar|lembrar|fazer|lavar|limpar|estudar|levar|pegar|buscar|marcar|agendar|anotar)\b|\b(?:o\s+lembrete|a\s+tarefa|o\s+item|que\s+eu|que\s+preciso|no\s+dia|todo\s+dia|dia\s+\d+|a\s+cada|para\s+se\s+repetir|repetir|todos\s+os|[àa]s\s+\d|hoje|amanh[ãa]|coloca|adiciona|cria|crie|bota)\b)|$)/i;
+
+    const listMatch = working.match(listRegex);
+    if (listMatch && listMatch[1]) {
+      const rawListName = listMatch[1].trim();
+      const normalizedTarget = rawListName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const matchedExisting = existingLists.find(
+        (l) => l.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === normalizedTarget
+      );
+      lista = matchedExisting || formatarNomeLista(rawListName);
+      working = working.replace(listMatch[0], ' ');
+    }
+  }
+
+  // 6. EXTRAÇÃO PRIORITÁRIA POR MARCADOR EXPLÍCITO DE TÍTULO (com suporte a auto-correção de fala!)
+  // Ex.: "...com o título compra no título Wi-Fi da Vivo" -> captura a última declaração ("Wi-Fi da Vivo")
+  working = working.replace(/\s+/g, ' ').trim();
+  const explicitTitleMarker =
+    /(?:com\s+o\s+t[íi]tulo|no\s+t[íi]tulo|o\s+t[íi]tulo|t[íi]tulo\s*:?|chamado(?:\s+de)?|com\s+(?:o\s+)?nome(?:\s+de)?)\s+/gi;
+
+  let lastMarkerEnd = -1;
+  let markerMatch: RegExpExecArray | null;
+  while ((markerMatch = explicitTitleMarker.exec(working)) !== null) {
+    lastMarkerEnd = markerMatch.index + markerMatch[0].length;
+  }
+
+  if (lastMarkerEnd !== -1) {
+    const rawExplicitTitle = working
+      .slice(lastMarkerEnd)
+      .split(/\s*(?:;|,(?!\d))\s*/)[0]
+      .replace(/^(?:de|do|da|o|a)\s+/i, '')
+      .replace(/\s+(?:para\s+pagar|para\s+comprar|na\s+lista|em\s+contas)$/i, '')
+      .trim();
+
+    const tituloExplicito = formatarTituloPreservandoMarcas(rawExplicitTitle);
+    if (tituloExplicito) {
+      return {
+        titulo: tituloExplicito,
+        lista,
+        valor,
+        dataInicio,
+        horario,
+        recorrencia,
+        diaDoMes,
+        diasSemanaRecorrentes,
+        recorrenteContinuo,
+        prioridade,
+      };
+    }
+  }
+
+  // 7. FALLBACK SUBTRATIVO (quando não houve marcador explícito "título/chamado")
+  let previous = '';
   while (working !== previous) {
     previous = working;
     working = working
       .replace(
-        /^(?:por\s+favor|quero|preciso|pode|consegue|vai|coloca(?:r)?|adicion(?:a|ar)|cri(?:a|ar)|bot(?:a|ar)|lembr(?:a|ar)|anot(?:a|ar)|registr(?:a|ar)|inser(?:e|ir)|um\s+lembrete|uma\s+tarefa|lembrete|tarefa|para|pra|de|que|o|a|os|as)\b[\s,:-]*/i,
+        /^(?:por\s+favor|quero|preciso|pode|consegue|vai|coloca(?:r)?|adicion(?:a|ar)|cri(?:a|ar|e)|bot(?:a|ar)|lembr(?:a|ar|e)|anot(?:a|ar)|registr(?:a|ar)|inser(?:e|ir)|pagar|comprar|um\s+lembrete|uma\s+tarefa|lembrete|tarefa|l[áa]|a[íi]|aqui|para|pra|de|que|me|o|a|os|as)\b[\s,:-]*/i,
         ''
       )
-      .replace(/[\s,:-]+(?:no|na|nos|nas|de|do|da|dos|das|para|pra|pro|em|com|e|que|fique|sempre|indo)$/i, '')
+      .replace(/[\s,:-]+(?:no|na|nos|nas|de|do|da|dos|das|para|pra|pro|em|com|e|que|fique|sempre|indo|l[áa]|a[íi]|aqui|pagar|comprar)$/i, '')
       .trim();
   }
 
-  const tituloLimpo = working.replace(/\s+/g, ' ').trim();
-  const titulo = tituloLimpo
-    ? tituloLimpo.charAt(0).toUpperCase() + tituloLimpo.slice(1)
-    : '';
+  const titulo = formatarTituloPreservandoMarcas(working);
 
   return {
     titulo,
     lista,
+    valor,
     dataInicio,
     horario,
     recorrencia,
     diaDoMes,
     diasSemanaRecorrentes,
     recorrenteContinuo,
-    prioridade: 'normal',
+    prioridade,
   };
 }
 
-/* ==========================================================================
-   EXTRAÇÃO DE ENTIDADES FINANCEIRAS E DE AGENDA (MANTIDAS INTACTAS)
-   ========================================================================== */
+export function extractFinanceEntities(rawInput: string, now: Date = new Date()): ParsedFinanceData | null {
+  let working = rawInput
+    .replace(/^(?:ei\s+|oi\s+|ol[áa]\s+)?meridian[\s,:-]*/i, '')
+    .replace(/[.!?]+$/g, '')
+    .trim();
 
-export interface ExtractedFinance {
-  kind: 'despesa' | 'receita';
-  valor: number;
-  descricao: string;
-  categoria: string;
-  totalParcelas: number;
-  responsavel: 'Igor' | 'Mãe';
-  tipoDespesa: 'fixo' | 'cartao';
-  tipoReceita: 'salario' | 'extra';
-  diaVencimento: number;
+  const isReceita = /\b(?:recebi|ganhei|entrou|sal[áa]rio|bolsa|est[áa]gio|reembolso|pix\s+recebido)\b/i.test(working);
+  const tipo: ParsedFinanceData['tipo'] = isReceita ? 'receita' : 'despesa';
+
+  const valorMatch =
+    working.match(/R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/i) ||
+    working.match(/(\d+(?:[.,]\d{1,2})?)\s*reais(?:\s+e\s+(\d{1,2})\s*centavos?)?/i);
+
+  if (!valorMatch) return null;
+  const valor = parseMonetario(valorMatch[1], valorMatch[2]);
+  working = working.replace(valorMatch[0], ' ');
+
+  let parcelas = 1;
+  const parcelasMatch = working.match(/\b(?:em\s+)?(\d{1,2})\s*(?:x|vezes)\b|\bparcelado\s+em\s+(\d{1,2})\b/i);
+  if (parcelasMatch) {
+    parcelas = Math.max(1, parseInt(parcelasMatch[1] || parcelasMatch[2], 10));
+    working = working.replace(parcelasMatch[0], ' ');
+  }
+
+  let data = toISODate(now);
+  if (/\bontem\b/i.test(working)) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - 1);
+    data = toISODate(d);
+    working = working.replace(/\bontem\b/gi, ' ');
+  } else if (/\bhoje\b/i.test(working)) {
+    working = working.replace(/\bhoje\b/gi, ' ');
+  }
+
+  const lower = working.toLowerCase();
+  let categoria = isReceita ? 'Renda' : 'Outros';
+  if (!isReceita) {
+    if (/uber|99|gasolina|combust[íi]vel|estacionamento|[ôo]nibus|passagem|recarga\s+carro|byd/.test(lower)) {
+      categoria = 'Transporte';
+    } else if (/almo[çc]o|jantar|lanche|pizza|sushi|mercado|supermercado|a[çc]a[íi]|padaria|caf[ée]|comida|restaurante/.test(lower)) {
+      categoria = 'Alimentação';
+    } else if (/faculdade|xerox|impress[ãa]o|livro|apostila|curso/.test(lower)) {
+      categoria = 'Faculdade';
+    } else if (/internet|wi-?fi|luz|energia|[áa]gua|celular|vivo|claro|tim|aluguel|condom[íi]nio/.test(lower)) {
+      categoria = 'Contas Fixas';
+    } else if (/shampoo|condicionador|desodorante|farm[áa]cia|rem[ée]dio|barba|cabelo|perfume/.test(lower)) {
+      categoria = 'Cuidados Pessoais';
+    }
+  }
+
+  let prev = '';
+  working = working.replace(/\s+/g, ' ').trim();
+  while (working !== prev) {
+    prev = working;
+    working = working
+      .replace(/^(?:eu\s+)?(?:gastei|paguei|comprei|recebi|ganhei|entrou|lan[çc]a(?:r)?|registra(?:r)?|adiciona(?:r)?|uma\s+despesa|uma\s+receita|de|no|na|em|com|por|o|a)\b[\s,:-]*/i, '')
+      .replace(/[\s,:-]+(?:no|na|em|de|do|da|com|por)$/i, '')
+      .trim();
+  }
+
+  const descricao = formatarTituloPreservandoMarcas(working) || categoria;
+
+  return { tipo, descricao, valor, categoria, data, parcelas };
 }
+
+/* ==========================================================================
+   EXTRAÇÃO DE COMPROMISSOS DA AGENDA
+   ========================================================================== */
 
 export interface ExtractedAgenda {
   titulo: string;
@@ -265,144 +470,6 @@ function cleanResidualConnectors(text: string): string {
   }
 
   return out;
-}
-
-const FINANCE_CATEGORY_RULES: Array<{ categoria: string; pattern: RegExp }> = [
-  {
-    categoria: 'Alimentação',
-    pattern:
-      /\b(?:almoco|almoço|jantar|lanche|pizza|burger|hamburguer|mercado|supermercado|cafe|café|padaria|ifood|restaurante|comida|acai|açaí|sorvete|pastel|feira)\b/i,
-  },
-  {
-    categoria: 'Transporte',
-    pattern:
-      /\b(?:uber|99|gasolina|combustivel|combustível|estacionamento|onibus|ônibus|passagem|pedagio|pedágio|taxi|táxi|recarga|carro|posto)\b/i,
-  },
-  {
-    categoria: 'Faculdade',
-    pattern:
-      /\b(?:livro|xerox|faculdade|apostila|curso|mensalidade|material|caderno|impressao|impressão|caneta|concurso)\b/i,
-  },
-  {
-    categoria: 'Saúde',
-    pattern:
-      /\b(?:farmacia|farmácia|remedio|remédio|consulta|exame|medico|médico|dentista|academia|plano\s+de\s+saude)\b/i,
-  },
-  {
-    categoria: 'Casa',
-    pattern:
-      /\b(?:aluguel|energia|luz|agua|água|internet|condominio|condomínio|gas|gás|limpeza|casa)\b/i,
-  },
-  {
-    categoria: 'Compras',
-    pattern:
-      /\b(?:tenis|tênis|roupa|camisa|calca|calça|perfume|shampoo|desodorante|shopping|sapato|fone|celular)\b/i,
-  },
-];
-
-export function extractMoneyValue(text: string): { valor: number; matched: string } | null {
-  const reaisCentavos = text.match(
-    /\b(?:r\$\s*)?(\d+(?:[.,]\d+)?)\s*reais?\s+e\s+(\d{1,2})\s*centavos?\b/i
-  );
-  if (reaisCentavos) {
-    const reais = Number(reaisCentavos[1].replace(/\./g, '').replace(',', '.'));
-    const cents = Number(reaisCentavos[2]);
-    if (Number.isFinite(reais) && Number.isFinite(cents)) {
-      return { valor: Number((reais + cents / 100).toFixed(2)), matched: reaisCentavos[0] };
-    }
-  }
-
-  const rsPattern = text.match(/r\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i);
-  if (rsPattern) {
-    const rawNum = rsPattern[1].includes(',')
-      ? rsPattern[1].replace(/\./g, '').replace(',', '.')
-      : rsPattern[1];
-    const v = Number(rawNum);
-    if (Number.isFinite(v) && v > 0) {
-      return { valor: Number(v.toFixed(2)), matched: rsPattern[0] };
-    }
-  }
-
-  const reaisOnly = text.match(/\b(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*reais?\b/i);
-  if (reaisOnly) {
-    const rawNum = reaisOnly[1].includes(',')
-      ? reaisOnly[1].replace(/\./g, '').replace(',', '.')
-      : reaisOnly[1];
-    const v = Number(rawNum);
-    if (Number.isFinite(v) && v > 0) {
-      return { valor: Number(v.toFixed(2)), matched: reaisOnly[0] };
-    }
-  }
-
-  const decimalOnly = text.match(/\b(\d+,\d{1,2})\b/);
-  if (decimalOnly) {
-    const v = Number(decimalOnly[1].replace(',', '.'));
-    if (Number.isFinite(v) && v > 0) {
-      return { valor: Number(v.toFixed(2)), matched: decimalOnly[0] };
-    }
-  }
-
-  return null;
-}
-
-export function extractFinanceEntities(
-  cleanedText: string,
-  now: Date = new Date()
-): ExtractedFinance | null {
-  const money = extractMoneyValue(cleanedText);
-  if (!money || money.valor <= 0) return null;
-
-  const norm = stripAccents(cleanedText);
-  const isIncome = /\b(?:recebi|ganhei|entrou|salario|bolsa|renda\s+extra|freela|receita|deposito)\b/.test(
-    norm
-  );
-  const kind: 'despesa' | 'receita' = isIncome ? 'receita' : 'despesa';
-  const tipoReceita: 'salario' | 'extra' = /\bsalario\b/.test(norm) ? 'salario' : 'extra';
-
-  let totalParcelas = 1;
-  let working = cleanedText.replace(money.matched, ' ');
-  const parcMatch = working.match(/\b(?:parcelado\s+)?(?:em\s+)?(\d{1,2})\s*(?:x|vezes|parcelas?)\b/i);
-  if (parcMatch) {
-    totalParcelas = Math.max(1, Math.min(48, Number(parcMatch[1]) || 1));
-    working = working.replace(parcMatch[0], ' ');
-  }
-
-  const responsavel: 'Igor' | 'Mãe' = /\b(?:mae|mãe)\b/i.test(working) ? 'Mãe' : 'Igor';
-  const isCartao = totalParcelas > 1 || /\bcart[ãa]o\b/i.test(working);
-  const tipoDespesa: 'fixo' | 'cartao' = isCartao ? 'cartao' : 'fixo';
-
-  let categoria = isCartao ? 'Cartão' : 'Outros';
-  for (const rule of FINANCE_CATEGORY_RULES) {
-    if (rule.pattern.test(cleanedText)) {
-      categoria = rule.categoria;
-      break;
-    }
-  }
-
-  const temporal = parseTemporalAndRecurrence(working, now);
-  let desc = temporal.remainderText
-    .replace(
-      /^(?:gastei|paguei|comprei|recebi|ganhei|entrou|lancar|lança|lançar|registrar|registra|adicionar|adiciona)\b/gi,
-      ' '
-    )
-    .replace(/\b(?:uma\s+despesa|despesa|gasto|receita|entrada|no\s+cart[ãa]o|cart[ãa]o|de\s+valor|valor)\b/gi, ' ');
-
-  desc = cleanResidualConnectors(desc);
-  const descricao = capitalizeFirst(
-    desc || (kind === 'receita' ? (tipoReceita === 'salario' ? 'Salário' : 'Renda extra') : categoria)
-  );
-
-  return {
-    kind,
-    valor: money.valor,
-    descricao,
-    categoria,
-    totalParcelas,
-    responsavel,
-    tipoDespesa,
-    tipoReceita,
-    diaVencimento: temporal.diaDoMes || now.getDate(),
-  };
 }
 
 export function extractAgendaEntities(
@@ -436,7 +503,7 @@ export function extractAgendaEntities(
   else if (/\bconsulta\b/.test(norm)) categoria = 'Consulta';
   else if (/\bevento\b/.test(norm)) categoria = 'Evento';
 
-  const fallbackDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const fallbackDate = toISODate(now);
 
   return {
     titulo,

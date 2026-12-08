@@ -20,38 +20,39 @@ export function formatReminderCreatedReply(
   resolvedListName: string,
   weekdayNums?: number[]
 ): string {
-  const { titulo, dataInicio, horario, recorrencia, diaDoMes } = extracted;
+  const { titulo, valor, dataInicio, horario, recorrencia, diaDoMes } = extracted;
+  const valorPart = valor != null && valor > 0 ? ` (${formatCurrency(valor)})` : '';
   const timePart = horario ? ` às ${horario}` : '';
   const dateBr = dataInicio ? formatBrDate(dataInicio) : '';
 
   if (recorrencia === 'mensal') {
     const day = diaDoMes || (dataInicio ? Number(dataInicio.split('-')[2]) : 1);
     return sanitizeReplyText(
-      `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição mensal todo dia ${day}${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
+      `Adicionei "${titulo}"${valorPart} na lista ${resolvedListName}, com repetição mensal todo dia ${day}${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );
   }
 
   if (recorrencia === 'semanal') {
     const recLabel = formatWeeklyRecurrenceLabel(weekdayNums) || 'toda semana';
     return sanitizeReplyText(
-      `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição semanal (${recLabel})${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
+      `Adicionei "${titulo}"${valorPart} na lista ${resolvedListName}, com repetição semanal (${recLabel})${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );
   }
 
   if (recorrencia === 'diaria') {
     return sanitizeReplyText(
-      `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição diária${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
+      `Adicionei "${titulo}"${valorPart} na lista ${resolvedListName}, com repetição diária${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );
   }
 
   if (recorrencia === 'anual') {
     return sanitizeReplyText(
-      `Adicionei "${titulo}" na lista ${resolvedListName}, com repetição anual${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
+      `Adicionei "${titulo}"${valorPart} na lista ${resolvedListName}, com repetição anual${dateBr ? ` a partir de ${dateBr}` : ''}${timePart}, Senhor Igor.`
     );
   }
 
   return sanitizeReplyText(
-    `Adicionei "${titulo}" na lista ${resolvedListName}${dateBr ? ` para ${dateBr}` : ''}${timePart}, Senhor Igor.`
+    `Adicionei "${titulo}"${valorPart} na lista ${resolvedListName}${dateBr ? ` para ${dateBr}` : ''}${timePart}, Senhor Igor.`
   );
 }
 

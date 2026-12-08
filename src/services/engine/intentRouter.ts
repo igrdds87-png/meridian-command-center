@@ -396,15 +396,16 @@ export async function runMeridianOfflineEngine(
     const fin = extractFinanceEntities(cleaned, now);
     if (fin) {
       const prevFinance = structuredClone(snapshot.finance);
+      const tipoReceita: 'salario' | 'extra' = /\bsalario\b/.test(normalized) ? 'salario' : 'extra';
 
-      if (fin.kind === 'receita') {
+      if (fin.tipo === 'receita') {
         const prevOverride = snapshot.finance.incomeConfig.overrides[currentMonth] || {};
         const prevValue =
-          prevOverride[fin.tipoReceita] ??
-          snapshot.finance.incomeConfig.defaults[fin.tipoReceita] ??
+          prevOverride[tipoReceita] ??
+          snapshot.finance.incomeConfig.defaults[tipoReceita] ??
           0;
         const nextValue =
-          fin.tipoReceita === 'salario' ? fin.valor : Number((prevValue + fin.valor).toFixed(2));
+          tipoReceita === 'salario' ? fin.valor : Number((prevValue + fin.valor).toFixed(2));
 
         await adapter.saveFinanceData({
           ...snapshot.finance,
@@ -414,13 +415,13 @@ export async function runMeridianOfflineEngine(
               ...snapshot.finance.incomeConfig.overrides,
               [currentMonth]: {
                 ...prevOverride,
-                [fin.tipoReceita]: nextValue,
+                [tipoReceita]: nextValue,
               },
             },
           },
         });
 
-        const reply = formatIncomeCreatedReply(fin.descricao, fin.valor, fin.tipoReceita, currentMonth);
+        const reply = formatIncomeCreatedReply(fin.descricao, fin.valor, tipoReceita, currentMonth);
         return {
           reply,
           actionSummary: reply,
@@ -432,19 +433,23 @@ export async function runMeridianOfflineEngine(
         };
       }
 
-      const valorParcela = Number((fin.valor / fin.totalParcelas).toFixed(2));
+      const responsavel: 'Igor' | 'Mãe' = /\b(?:mae|mãe)\b/i.test(cleaned) ? 'Mãe' : 'Igor';
+      const tipoDespesa: 'fixo' | 'cartao' =
+        fin.parcelas > 1 || /\bcart[ãa]o\b/i.test(cleaned) ? 'cartao' : 'fixo';
+      const diaVencimento = Number(fin.data.split('-')[2]) || now.getDate();
+      const valorParcela = Number((fin.valor / fin.parcelas).toFixed(2));
       const newExpense: FinanceExpense = {
         id: `exp-offline-${Date.now()}`,
         nome: fin.descricao,
         categoria: fin.categoria,
         valor: valorParcela,
-        diaVencimento: fin.diaVencimento,
-        responsavel: fin.responsavel,
-        tipo: fin.tipoDespesa,
+        diaVencimento,
+        responsavel,
+        tipo: tipoDespesa,
         recorrente: false,
         parcelaInicial: 1,
-        totalParcelas: fin.totalParcelas,
-        mesInicio: currentMonth,
+        totalParcelas: fin.parcelas,
+        mesInicio: fin.data.slice(0, 7) || currentMonth,
         mesesExcluidos: [],
         mesFim: null,
       };
@@ -457,9 +462,9 @@ export async function runMeridianOfflineEngine(
       const reply = formatExpenseCreatedReply(
         fin.descricao,
         fin.valor,
-        fin.totalParcelas,
+        fin.parcelas,
         fin.categoria,
-        fin.tipoDespesa
+        tipoDespesa
       );
       return {
         reply,
@@ -590,7 +595,10 @@ export async function runMeridianOfflineEngine(
 
     const saved = await adapter.saveReminder({
       title: extracted.titulo || 'Lembrete',
-      description: '',
+      description:
+        extracted.valor != null && extracted.valor > 0
+          ? `Valor: ${formatCurrency(extracted.valor)}`
+          : '',
       date: finalDate,
       time: extracted.horario || '',
       priority: prioMap[extracted.prioridade],
