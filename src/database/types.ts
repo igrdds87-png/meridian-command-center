@@ -120,6 +120,7 @@ export interface StoredPdfDocument {
   sizeBytes: number;
   data: ArrayBuffer;
   uploadedAt: number;
+  extractedText?: string;
 }
 
 export interface SerializedPdfDocument {
@@ -129,6 +130,7 @@ export interface SerializedPdfDocument {
   sizeBytes: number;
   dataBase64: string;
   uploadedAt: number;
+  extractedText?: string;
 }
 
 export type CalendarEventCategory =

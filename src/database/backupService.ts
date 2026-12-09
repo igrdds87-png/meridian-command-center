@@ -523,6 +523,9 @@ export async function buildBackupPayload(options?: {
         sizeBytes: snapshot.officialCalendarPdf.sizeBytes,
         dataBase64: arrayBufferToBase64(snapshot.officialCalendarPdf.data),
         uploadedAt: snapshot.officialCalendarPdf.uploadedAt,
+        ...(snapshot.officialCalendarPdf.extractedText
+          ? { extractedText: snapshot.officialCalendarPdf.extractedText }
+          : {}),
       }
     : null;
 
@@ -725,6 +728,9 @@ export async function applyImportedBackup(
         sizeBytes: payload.data.officialCalendarPdf.sizeBytes,
         data: base64ToArrayBuffer(payload.data.officialCalendarPdf.dataBase64),
         uploadedAt: payload.data.officialCalendarPdf.uploadedAt,
+        ...(payload.data.officialCalendarPdf.extractedText
+          ? { extractedText: payload.data.officialCalendarPdf.extractedText }
+          : {}),
       };
       await tx.objectStore('academicDocuments').put(pdfRec);
     } catch {

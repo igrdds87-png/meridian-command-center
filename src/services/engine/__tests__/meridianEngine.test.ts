@@ -8,9 +8,11 @@ import {
 } from '../../../database/db';
 import { mergeMeridianPayloads } from '../../cloudSync';
 import { computeNextRecurrenceDate, formatRecurrenceSummary } from '../../../utils/dates';
+import { buildFullMeridianContext } from '../contextBuilder';
 import { extractJson, pickBestGroqTextModel } from '../groqLlmService';
 import { runMeridianGroqEngine, type MeridianEngineAdapter } from '../intentRouter';
 import { resolveListName } from '../listResolver';
+import { selectRelevantPdfContext } from '../pdfTextExtractor';
 
 const FIXED_NOW = new Date(2026, 11, 8, 20, 20, 0); // 2026-12-08
 
@@ -24,15 +26,15 @@ function createMockHarness(initial?: Partial<MeridianSnapshot>) {
           { id: 'list-contas', name: 'Contas a Pagar', color: 'amber' },
           { id: 'list-geral', name: 'Geral', color: 'graphite', isDefault: true },
         ],
-    academicSubjects: [],
-    academicActivities: [],
-    officialCalendarPdf: null,
-    calendarEvents: [],
+    academicSubjects: initial?.academicSubjects || [],
+    academicActivities: initial?.academicActivities || [],
+    officialCalendarPdf: initial?.officialCalendarPdf ?? null,
+    calendarEvents: initial?.calendarEvents || [],
     appLinks: [],
     userPreferences: { ...DEFAULT_USER_PREFERENCES },
     notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS },
-    finance: structuredClone(DEFAULT_FINANCE_DATA),
-    trips: [],
+    finance: initial?.finance ? structuredClone(initial.finance) : structuredClone(DEFAULT_FINANCE_DATA),
+    trips: initial?.trips ? [...initial.trips] : [],
   };
 
   let seq = 1;
@@ -299,5 +301,94 @@ describe('Plano B: Motor Groq + Fuse.js (Fail-Fast) — A Meridian', () => {
         unit: 'years',
       })
     ).toBe('2028-12-19');
+  });
+
+  it('10. ContextBuilder completo resolve listId->nome, datas relativas, Finanças, PDF acadêmico e Viagem', async () => {
+    const today = new Date(2026, 11, 9, 13, 30, 0); // 2026-12-09
+    const { state } = createMockHarness({
+      reminders: [
+        {
+          id: 'rem-conta-amanha',
+          title: 'Wi-Fi da Vivo',
+          description: 'Valor: R$ 100,00',
+          date: '2026-12-10',
+          time: '',
+          priority: 'Alta',
+          listId: 'list-contas',
+          recurrence: 'Mensal',
+          recurrenceConfig: { frequency: 'monthly', dayOfMonth: 10 },
+          completed: false,
+          completedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          deletedAt: null,
+        },
+      ],
+      officialCalendarPdf: {
+        id: 'official-academic-calendar',
+        filename: 'Calendario_CEAP_2026.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 500,
+        data: new ArrayBuffer(8),
+        uploadedAt: 1,
+        extractedText: '[Página 1]\n18/12/2026 — Encerramento do semestre letivo.\n22/12/2026 — Início do recesso acadêmico.',
+      },
+      trips: [
+        {
+          id: 'trip-1',
+          title: 'Recife & João Pessoa',
+          dateRange: '05 a 14/01/2027',
+          quickNotes: 'Hospedagem em Tambauzinho',
+          updatedAt: 1,
+          days: [
+            {
+              id: 'd2',
+              dayNumber: 2,
+              title: 'Chegada em João Pessoa',
+              date: '2027-01-06',
+              subtitle: 'Tambaú',
+              activities: [
+                {
+                  id: 'a1',
+                  timeRange: '20:00',
+                  title: 'Jantar na Pizza Mestre',
+                  address: 'Cabo Branco',
+                  estimatedCost: 'R$ 110,00',
+                  notes: '',
+                  completed: false,
+                  order: 1,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const built = await buildFullMeridianContext('qual a próxima conta a pagar e quando começa o recesso?', today, {
+      snapshot: state,
+      pdfDocs: state.officialCalendarPdf ? [state.officialCalendarPdf] : [],
+      persistExtractedText: async () => {},
+    });
+
+    expect(built.availableReminderLists).toContain('Contas a Pagar');
+    expect(built.contextText).toContain('[Lista: Contas a Pagar] Wi-Fi da Vivo');
+    expect(built.contextText).toContain('2026-12-10 (AMANHÃ)');
+    expect(built.contextText).toContain('22/12/2026 — Início do recesso acadêmico');
+    expect(built.contextText).toContain('Jantar na Pizza Mestre');
+
+    // Testa ranking RAG de PDF longo
+    const longFiller = 'Texto genérico sem relevância sobre normas administrativas.\n'.repeat(250);
+    const ragOut = selectRelevantPdfContext(
+      [
+        {
+          titulo: 'Apostila.pdf',
+          texto: `${longFiller}\n[Página 12]\nAporofobia segundo Adela Cortina e seletividade penal em 15/03.\n${longFiller}`,
+        },
+      ],
+      'o que o pdf fala sobre aporofobia?',
+      1200
+    );
+    expect(ragOut).toContain('Aporofobia segundo Adela Cortina');
   });
 });

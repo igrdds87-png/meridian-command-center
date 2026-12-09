@@ -238,7 +238,7 @@ async function callGroqWithModel(
         { role: 'user', content: userMessage },
       ],
       temperature: 0.1,
-      max_tokens: 400,
+      max_tokens: 900,
       response_format: { type: 'json_object' },
     }),
   });

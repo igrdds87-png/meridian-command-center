@@ -20,24 +20,17 @@ import type {
   Reminder,
   ReminderList,
 } from '../../database/types';
+import { formatCurrency } from '../../modules/finance/financeEngine';
 import {
-  calculateMonthSummary,
-  formatCurrency,
-  getExpensesForMonth,
-  getIncomeForMonth,
-} from '../../modules/finance/financeEngine';
-import {
-  addDays,
   formatBrDate,
   formatLocalDate,
-  formatLocalTime,
   formatWeeklyRecurrenceLabel,
   getNextMonthlyOccurrenceDate,
   getNextWeeklyOccurrenceDate,
-  isDateOverdue,
   isValidDateStr,
   isValidTimeStr,
 } from '../../utils/dates';
+import { buildFullMeridianContext } from './contextBuilder';
 import { resolveListName, stripAccents } from './listResolver';
 import {
   getStoredGroqApiKey,
@@ -140,62 +133,26 @@ const WEEKDAY_NAME_TO_NUM: Record<string, number> = {
   sabado: 6,
 };
 
-function buildGroqSystemPrompt(now: Date, snapshot: MeridianSnapshot): string {
-  const todayStr = formatLocalDate(now);
-  const tomorrowStr = addDays(todayStr, 1);
-  const timeStr = formatLocalTime(now);
-  const weekday = now.toLocaleDateString('pt-BR', { weekday: 'long' });
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const listNames = snapshot.reminderLists.map((l) => l.name);
-  const listNameById = new Map(snapshot.reminderLists.map((l) => [l.id, l.name]));
-
-  const overdue = snapshot.reminders
-    .filter((r) => !r.completed && Boolean(r.date && isDateOverdue(r.date, r.time)))
-    .slice(0, 8)
-    .map((r) => `${r.title} (${listNameById.get(r.listId) || 'Geral'}, ${r.date})`);
-  const openRems = snapshot.reminders
-    .filter((r) => !r.completed)
-    .slice(0, 10)
-    .map((r) => `${r.title} (${listNameById.get(r.listId) || 'Geral'}${r.date ? `, ${r.date}` : ''})`);
-  const upcomingEvts = snapshot.calendarEvents
-    .filter((e) => e.date >= todayStr)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(0, 6)
-    .map((e) => `${e.title} (${e.date}${e.startTime ? ` ${e.startTime}` : ''})`);
-  const income = getIncomeForMonth(snapshot.finance.incomeConfig, currentMonth);
-  const items = getExpensesForMonth(
-    snapshot.finance.expenses,
-    currentMonth,
-    snapshot.finance.statuses
-  );
-  const sum = calculateMonthSummary(items, income);
-  const openActs = snapshot.academicActivities
-    .filter((a) => a.status !== 'Concluído' && a.status !== 'Cancelado')
-    .slice(0, 6)
-    .map((a) => `${a.title} (${a.type}, ${a.dueDate || a.date})`);
-  const pdfName = snapshot.officialCalendarPdf?.filename || 'nenhum';
-  const activeTrip = snapshot.trips[0]
-    ? `${snapshot.trips[0].title} (${snapshot.trips[0].dateRange}, ${snapshot.trips[0].days.length} dias)`
-    : 'nenhuma';
-
-  return `Você é Meridian, assistente pessoal do Senhor Igor (elegante, direta, precisa).
+function buildGroqSystemPrompt(todayStr: string, fullContextText: string): string {
+  return `Você é Meridian, assistente pessoal do Senhor Igor (elegante, direta, culta e precisa).
 Tolere erros de transcrição de voz (ex.: "Miridia"="Meridian", "lembret"="lembrete", "ou lembrete"="um lembrete", auto-correções no meio da frase).
-Data atual: ${todayStr} (${weekday}), amanhã: ${tomorrowStr}, hora: ${timeStr}.
-Listas de lembretes existentes no IndexedDB: ${JSON.stringify(listNames)}.
 
-ESTADO INTERNO ATUAL (use para consultas):
-- Lembretes atrasados: ${JSON.stringify(overdue)}
-- Lembretes ativos: ${JSON.stringify(openRems)}
-- Finanças (${currentMonth}): saldo previsto ${formatCurrency(sum.saldoPrevisto)}, falta pagar ${formatCurrency(sum.totalIgorPendente)}, pago ${formatCurrency(sum.totalIgorPago)}
-- Próximos compromissos Agenda: ${JSON.stringify(upcomingEvts)}
-- Faculdade: ${JSON.stringify(openActs)} | PDF acadêmico salvo: ${pdfName}
-- Viagem ativa: ${activeTrip}
+${fullContextText}
 
-REGRAS OBRIGATÓRIAS:
-- Responda EXCLUSIVAMENTE com um objeto JSON válido, sem texto antes, sem texto depois e sem blocos de markdown.
-- "titulo" deve ser curto e limpo (SEM datas, horários, verbos de comando ou nome da lista). Se houver auto-correção na fala, use a última versão dita pelo usuário.
-- Extraia "valor" numérico quando citado, além de "recorrencia", "diaDoMes", "diasSemanaRecorrentes" e "recorrenteContinuo".
-- Nunca desvie silenciosamente uma lista pedida para outra; use "Geral" apenas se nenhuma lista for citada.
+REGRAS RÍGIDAS DE LEITURA, CRUZAMENTO E RESPOSTA:
+1. Proibido dizer que não existe algo sem conferir TODAS as seções do contexto acima.
+2. REGRA DE CRUZAMENTO DE CONTAS A PAGAR: Quando o Senhor Igor perguntar sobre "próxima conta a pagar", "o que vence amanhã", "contas pendentes" ou "o que tenho que pagar", verifique SIMULTANEAMENTE:
+   - Todos os itens ativos na lista "Contas a Pagar" (e variações) na seção [LEMBRETES ATIVOS], considerando ATRASADOS, HOJE, AMANHÃ e futuros.
+   - Todas as contas com status PENDENTE na seção [FINANÇAS DO MÊS].
+   Cite exatamente o nome da conta, o valor (se houver) e a data/rótulo relativo (ex.: "amanhã, 10/12").
+3. REGRA DE PDFs DA FACULDADE: Quando o Senhor Igor perguntar sobre calendário acadêmico, início/fim de semestre, férias, recesso, feriados, provas ou qualquer conteúdo de PDF, leia diretamente a seção [FACULDADE — EVENTOS E CONTEÚDO REAL DOS PDFs] e responda com as datas e fatos exatos extraídos do documento. Só diga que não encontrou se a informação realmente não constar no texto extraído.
+4. REGRA DE VIAGEM: Responda sobre qualquer dia, passeio, restaurante, horário, custo ou pendência lendo diretamente [VIAGEM — ROTEIRO E PENDÊNCIAS].
+5. ESCOPO FECHADO E VOZ LIMPA: Nunca invente dados que não estejam no contexto acima e nunca faça suposições externas. Trate o usuário como Senhor Igor e NÃO use asteriscos Markdown (**) crus na string "resposta" para que a síntese de voz leia de forma limpa.
+6. EXTRAÇÃO DE AÇÕES:
+   - Responda EXCLUSIVAMENTE com um objeto JSON válido, sem texto antes, sem texto depois e sem blocos de markdown.
+   - "titulo" deve ser curto e limpo (SEM datas, horários, verbos de comando ou nome da lista). Se houver auto-correção na fala, use a última versão dita pelo usuário.
+   - Extraia "valor" numérico quando citado, além de "recorrencia", "intervalo", "unidadeRecorrencia", "diaDoMes", "diasSemanaRecorrentes" e "recorrenteContinuo".
+   - Nunca desvie silenciosamente uma lista pedida para outra; use "Geral" apenas se nenhuma lista for citada.
 
 Formato JSON exato:
 {
@@ -216,22 +173,22 @@ Formato JSON exato:
     "categoriaFinanca": "string",
     "parcelas": 1
   },
-  "resposta": "Confirmação curta, direta e natural tratando o usuário como Senhor Igor."
+  "resposta": "Confirmação ou resposta completa, direta, natural, sem asteriscos **, tratando o usuário como Senhor Igor."
 }
 
 Exemplos:
 Entrada: "Miridia adicione um lembrete para comprar shampoo e condicionador todo dia 1 na lista compra de higiene que se repita nos outros meses"
-Saída: {"acao":"criar_lembrete","dados":{"titulo":"Shampoo e condicionador","lista":"Compras de Higiene","valor":null,"dataInicio":"2027-01-01","horario":null,"recorrencia":"mensal","diaDoMes":1,"diasSemanaRecorrentes":[],"recorrenteContinuo":true,"tipoFinanca":null,"categoriaFinanca":null,"parcelas":1},"resposta":"Adicionei Shampoo e condicionador na lista Compras de Higiene, com repetição mensal todo dia 1 a partir de 01/01/2027, Senhor Igor."}
+Saída: {"acao":"criar_lembrete","dados":{"titulo":"Shampoo e condicionador","lista":"Compras de Higiene","valor":null,"dataInicio":"2027-01-01","horario":null,"recorrencia":"mensal","intervalo":null,"unidadeRecorrencia":null,"diaDoMes":1,"diasSemanaRecorrentes":[],"recorrenteContinuo":true,"tipoFinanca":null,"categoriaFinanca":null,"parcelas":1},"resposta":"Adicionei Shampoo e condicionador na lista Compras de Higiene, com repetição mensal todo dia 1 a partir de 01/01/2027, Senhor Igor."}
 
 Entrada: "crie um lembrete em contas a pagar com o título compra no título Wi-Fi da Vivo de R$ 100 todo dia 10 mensal"
-Saída: {"acao":"criar_lembrete","dados":{"titulo":"Wi-Fi da Vivo","lista":"Contas a Pagar","valor":100,"dataInicio":"2026-12-10","horario":null,"recorrencia":"mensal","diaDoMes":10,"diasSemanaRecorrentes":[],"recorrenteContinuo":true,"tipoFinanca":null,"categoriaFinanca":null,"parcelas":1},"resposta":"Adicionei Wi-Fi da Vivo (R$ 100,00) na lista Contas a Pagar, com repetição mensal todo dia 10, Senhor Igor."}
+Saída: {"acao":"criar_lembrete","dados":{"titulo":"Wi-Fi da Vivo","lista":"Contas a Pagar","valor":100,"dataInicio":"2026-12-10","horario":null,"recorrencia":"mensal","intervalo":null,"unidadeRecorrencia":null,"diaDoMes":10,"diasSemanaRecorrentes":[],"recorrenteContinuo":true,"tipoFinanca":null,"categoriaFinanca":null,"parcelas":1},"resposta":"Adicionei Wi-Fi da Vivo (R$ 100,00) na lista Contas a Pagar, com repetição mensal todo dia 10, Senhor Igor."}
 
 Entrada: "gastei 45 reais no almoço"
-Saída: {"acao":"registrar_financa","dados":{"titulo":"Almoço","lista":null,"valor":45,"dataInicio":"${todayStr}","horario":null,"recorrencia":"nenhuma","diaDoMes":null,"diasSemanaRecorrentes":[],"recorrenteContinuo":false,"tipoFinanca":"despesa","categoriaFinanca":"Alimentação","parcelas":1},"resposta":"Registrei a despesa Almoço de R$ 45,00 em Alimentação, Senhor Igor."}`;
+Saída: {"acao":"registrar_financa","dados":{"titulo":"Almoço","lista":null,"valor":45,"dataInicio":"${todayStr}","horario":null,"recorrencia":"nenhuma","intervalo":null,"unidadeRecorrencia":null,"diaDoMes":null,"diasSemanaRecorrentes":[],"recorrenteContinuo":false,"tipoFinanca":"despesa","categoriaFinanca":"Alimentação","parcelas":1},"resposta":"Registrei a despesa Almoço de R$ 45,00 em Alimentação, Senhor Igor."}`;
 }
 
 /**
- * Motor ESTRITO Groq + Fuse.js.
+ * Motor ESTRITO Groq + Fuse.js + Contexto Completo (incluindo RAG de PDFs).
  * Regra Fail-Fast: sem regex, sem fallback silencioso.
  * Qualquer falha de chave, rede, HTTP ou JSON propaga erro explícito e bloqueia escritas no IndexedDB.
  */
@@ -268,8 +225,18 @@ export async function runMeridianGroqEngine(
     );
   }
 
+  const fullCtx = await buildFullMeridianContext(cleanMsg, now, {
+    snapshot,
+    ...(options?.adapter
+      ? {
+          pdfDocs: snapshot.officialCalendarPdf ? [snapshot.officialCalendarPdf] : [],
+          persistExtractedText: async () => {},
+        }
+      : {}),
+  });
+
   const runner = options?.llmRunner || runGroqLlmCommand;
-  const systemPrompt = buildGroqSystemPrompt(now, snapshot);
+  const systemPrompt = buildGroqSystemPrompt(todayStr, fullCtx.contextText);
 
   // Fail-Fast: qualquer erro aqui propaga imediatamente sem gravar nada no IndexedDB
   const plan = await runner(systemPrompt, cleanMsg, effectiveKey, options?.onProgress);

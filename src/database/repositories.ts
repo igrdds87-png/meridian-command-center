@@ -22,6 +22,7 @@ import type {
   UserPreferences,
 } from './types';
 import { computeNextRecurrenceDate, getTodayStr } from '../utils/dates';
+import { extractTextFromPdfRecord } from '../services/engine/pdfTextExtractor';
 
 export interface MeridianSnapshot {
   reminders: Reminder[];
@@ -479,9 +480,35 @@ export async function saveOfficialCalendarPdf(file: File): Promise<StoredPdfDocu
     uploadedAt: Date.now(),
   };
 
+  try {
+    const extracted = await extractTextFromPdfRecord(record);
+    if (extracted) {
+      record.extractedText = extracted;
+    }
+  } catch {
+    // extração opcional no upload; será reexecutada sob demanda na IA
+  }
+
   const db = await getDb();
   await db.put('academicDocuments', record);
   return record;
+}
+
+export async function updatePdfExtractedText(id: string, extractedText: string): Promise<void> {
+  if (!id || !extractedText.trim()) return;
+  const db = await getDb();
+  const existing = await db.get('academicDocuments', id);
+  if (existing) {
+    await db.put('academicDocuments', {
+      ...existing,
+      extractedText: extractedText.trim(),
+    });
+  }
+}
+
+export async function getAllAcademicPdfDocuments(): Promise<StoredPdfDocument[]> {
+  const db = await getDb();
+  return db.getAll('academicDocuments');
 }
 
 export async function deleteOfficialCalendarPdf(): Promise<void> {
