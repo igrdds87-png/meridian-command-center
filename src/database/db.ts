@@ -327,9 +327,33 @@ export async function ensureInitialStores(): Promise<void> {
     await db.put('financeStore', { key: 'state', value: DEFAULT_FINANCE_DATA });
   }
 
+  const TRIP_V2_FLAG = 'meridian_trip_jp_v2_consolidated_applied';
   const existingTrips = await db.getAll('viagens');
   if (existingTrips.length === 0) {
-    await db.put('viagens', DEFAULT_INITIAL_TRIP);
+    await db.put('viagens', { ...DEFAULT_INITIAL_TRIP, updatedAt: Date.now() });
+    try {
+      localStorage.setItem(TRIP_V2_FLAG, '1');
+    } catch {
+      // ignora
+    }
+  } else {
+    let alreadyMigrated = false;
+    try {
+      alreadyMigrated = localStorage.getItem(TRIP_V2_FLAG) === '1';
+    } catch {
+      alreadyMigrated = false;
+    }
+    if (!alreadyMigrated) {
+      const target = existingTrips.find((t) => t.id === DEFAULT_INITIAL_TRIP.id);
+      if (target) {
+        await db.put('viagens', { ...DEFAULT_INITIAL_TRIP, updatedAt: Date.now() });
+      }
+      try {
+        localStorage.setItem(TRIP_V2_FLAG, '1');
+      } catch {
+        // ignora
+      }
+    }
   }
 }
 
