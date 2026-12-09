@@ -189,6 +189,10 @@ function sanitizeReminder(raw: unknown): Reminder | null {
     completedAt: isValidDateStr(r.completedAt) ? r.completedAt : null,
     createdAt: asTimestamp(r.createdAt),
     updatedAt: asTimestamp(r.updatedAt),
+    deletedAt:
+      typeof r.deletedAt === 'number' && Number.isFinite(r.deletedAt) && r.deletedAt > 0
+        ? Math.trunc(r.deletedAt)
+        : null,
   };
 }
 
@@ -204,6 +208,14 @@ function sanitizeReminderList(raw: unknown): ReminderList | null {
     name,
     color: VALID_COLORS.has(String(l.color)) ? (l.color as ReminderList['color']) : 'graphite',
     isDefault: Boolean(l.isDefault),
+    updatedAt:
+      typeof l.updatedAt === 'number' && Number.isFinite(l.updatedAt) && l.updatedAt > 0
+        ? Math.trunc(l.updatedAt)
+        : 0,
+    deletedAt:
+      typeof l.deletedAt === 'number' && Number.isFinite(l.deletedAt) && l.deletedAt > 0
+        ? Math.trunc(l.deletedAt)
+        : null,
   };
 }
 
@@ -492,8 +504,10 @@ export function validateAndSanitizeBackup(rawInput: unknown): MeridianBackupPayl
   };
 }
 
-export async function buildBackupPayload(): Promise<MeridianBackupPayload> {
-  const snapshot = await loadAllData();
+export async function buildBackupPayload(options?: {
+  includeDeleted?: boolean;
+}): Promise<MeridianBackupPayload> {
+  const snapshot = await loadAllData({ includeDeleted: options?.includeDeleted ?? true });
   // Remove hash/salt do PIN local da exportação por segurança
   const sanitizedPrefs: UserPreferences = {
     ...snapshot.userPreferences,
@@ -651,11 +665,30 @@ export async function applyImportedBackup(
     await tx.objectStore('appLinks').clear();
   }
 
-  for (const list of payload.data.reminderLists) {
-    await tx.objectStore('reminderLists').put(list);
-  }
-  for (const rem of payload.data.reminders) {
-    await tx.objectStore('reminders').put(rem);
+  if (mode === 'replace') {
+    for (const list of payload.data.reminderLists) {
+      await tx.objectStore('reminderLists').put(list);
+    }
+    for (const rem of payload.data.reminders) {
+      await tx.objectStore('reminders').put(rem);
+    }
+  } else {
+    // Merge Last-Write-Wins com respeito a deletedAt (jamais ressuscita excluídos)
+    const getVer = (x: { updatedAt?: number; deletedAt?: number | null }) =>
+      Math.max(Number(x.updatedAt) || 0, Number(x.deletedAt) || 0);
+
+    for (const list of payload.data.reminderLists) {
+      const existing = await tx.objectStore('reminderLists').get(list.id);
+      if (!existing || getVer(list) >= getVer(existing)) {
+        await tx.objectStore('reminderLists').put(list);
+      }
+    }
+    for (const rem of payload.data.reminders) {
+      const existing = await tx.objectStore('reminders').get(rem.id);
+      if (!existing || getVer(rem) >= getVer(existing)) {
+        await tx.objectStore('reminders').put(rem);
+      }
+    }
   }
   for (const subj of payload.data.academicSubjects) {
     await tx.objectStore('academicSubjects').put(subj);

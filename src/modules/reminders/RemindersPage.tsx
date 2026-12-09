@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -197,8 +197,11 @@ export function RemindersPage() {
     });
   };
 
+  const savingReminderRef = useRef(false);
+
   const handleSaveReminder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingReminderRef.current) return;
     if (!form.title.trim()) {
       setFormError('Informe o título do lembrete.');
       return;
@@ -208,47 +211,52 @@ export function RemindersPage() {
       return;
     }
 
-    const resolvedDate = form.date || (form.frequency !== 'none' ? getTodayStr() : '');
-    const monthlyDay =
-      form.frequency === 'monthly' && resolvedDate
-        ? Number(resolvedDate.split('-')[2]) || editing?.diaDoMes || 1
-        : undefined;
+    savingReminderRef.current = true;
+    try {
+      const resolvedDate = form.date || (form.frequency !== 'none' ? getTodayStr() : '');
+      const monthlyDay =
+        form.frequency === 'monthly' && resolvedDate
+          ? Number(resolvedDate.split('-')[2]) || editing?.diaDoMes || 1
+          : undefined;
 
-    const recurrenceConfig: RecurrenceConfig =
-      form.frequency === 'weekly'
-        ? { frequency: 'weekly', weekdays: form.weekdays }
-        : form.frequency === 'monthly'
-          ? { frequency: 'monthly', ...(monthlyDay ? { dayOfMonth: monthlyDay } : {}) }
-          : form.frequency === 'custom'
-            ? {
-                frequency: 'custom',
-                interval: Math.max(1, Math.trunc(form.customInterval || 1)),
-                unit: form.customUnit,
-              }
-            : { frequency: form.frequency };
+      const recurrenceConfig: RecurrenceConfig =
+        form.frequency === 'weekly'
+          ? { frequency: 'weekly', weekdays: form.weekdays }
+          : form.frequency === 'monthly'
+            ? { frequency: 'monthly', ...(monthlyDay ? { dayOfMonth: monthlyDay } : {}) }
+            : form.frequency === 'custom'
+              ? {
+                  frequency: 'custom',
+                  interval: Math.max(1, Math.trunc(form.customInterval || 1)),
+                  unit: form.customUnit,
+                }
+              : { frequency: form.frequency };
 
-    await saveReminder({
-      id: editing?.id,
-      createdAt: editing?.createdAt,
-      title: form.title.trim(),
-      description: form.description.trim(),
-      date: resolvedDate,
-      time: form.time,
-      priority: form.priority,
-      listId: form.listId,
-      recurrence: frequencyToRuleLabel(form.frequency),
-      recurrenceConfig,
-      ...(monthlyDay ? { diaDoMes: monthlyDay } : {}),
-      ...(form.frequency === 'weekly' && form.weekdays.length > 0
-        ? { diasSemanaRecorrentes: form.weekdays }
-        : {}),
-      ...(form.frequency !== 'none' ? { recorrenteContinuo: true } : {}),
-      completed: editing?.completed || false,
-      completedAt: editing?.completedAt || null,
-    });
-    await refreshData();
-    setModalOpen(false);
-    showToast(editing ? 'Lembrete atualizado.' : 'Lembrete adicionado.', 'success');
+      await saveReminder({
+        id: editing?.id,
+        createdAt: editing?.createdAt,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        date: resolvedDate,
+        time: form.time,
+        priority: form.priority,
+        listId: form.listId,
+        recurrence: frequencyToRuleLabel(form.frequency),
+        recurrenceConfig,
+        ...(monthlyDay ? { diaDoMes: monthlyDay } : {}),
+        ...(form.frequency === 'weekly' && form.weekdays.length > 0
+          ? { diasSemanaRecorrentes: form.weekdays }
+          : {}),
+        ...(form.frequency !== 'none' ? { recorrenteContinuo: true } : {}),
+        completed: editing?.completed || false,
+        completedAt: editing?.completedAt || null,
+      });
+      await refreshData();
+      setModalOpen(false);
+      showToast(editing ? 'Lembrete atualizado.' : 'Lembrete adicionado.', 'success');
+    } finally {
+      savingReminderRef.current = false;
+    }
   };
 
   const handleToggle = async (rem: Reminder) => {

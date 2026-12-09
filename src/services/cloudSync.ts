@@ -7,6 +7,7 @@ import {
   stripDangerousKeys,
   validateAndSanitizeBackup,
 } from '../database/backupService';
+import { deduplicateReminderClones, TOMBSTONE_TTL_MS } from '../database/repositories';
 import type { MeridianBackupPayload } from '../database/types';
 
 /**
@@ -233,14 +234,31 @@ async function decryptLocalToken(blob: EncryptedSecretBlob): Promise<string> {
   return new TextDecoder().decode(plain).trim();
 }
 
+let hasPendingLocalChanges = false;
+let syncPromiseChain: Promise<unknown> = Promise.resolve();
+
+function enqueueSyncTask<T>(fn: () => Promise<T>): Promise<T> {
+  const next = syncPromiseChain.then(fn, fn);
+  syncPromiseChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 export function touchLocalUpdatedAt(isoString?: string): string {
   const now = isoString || new Date().toISOString();
+  hasPendingLocalChanges = true;
   try {
     localStorage.setItem(LOCAL_UPDATED_AT_KEY, now);
   } catch {
     // ignore
   }
   return now;
+}
+
+export function clearPendingLocalChanges(): void {
+  hasPendingLocalChanges = false;
 }
 
 export function getLocalUpdatedAt(): string {
@@ -424,6 +442,42 @@ export function mergeMeridianPayloads(
   const newer = localTs >= remoteTs ? local : remote;
   const older = localTs >= remoteTs ? remote : local;
 
+  const nowMs = Date.now();
+  const getVersionTs = (item: { updatedAt?: number; deletedAt?: number | null }): number =>
+    Math.max(Number(item.updatedAt) || 0, Number(item.deletedAt) || 0);
+
+  const mergeVersionedById = <
+    T extends { id: string; updatedAt?: number; deletedAt?: number | null },
+  >(
+    a: T[],
+    b: T[]
+  ): T[] => {
+    const map = new Map<string, T>();
+    for (const item of a) {
+      if (!item?.id) continue;
+      const existing = map.get(item.id);
+      if (!existing || getVersionTs(item) >= getVersionTs(existing)) {
+        map.set(item.id, item);
+      }
+    }
+    for (const item of b) {
+      if (!item?.id) continue;
+      const existing = map.get(item.id);
+      if (!existing) {
+        map.set(item.id, item);
+      } else {
+        const itemTs = getVersionTs(item);
+        const existingTs = getVersionTs(existing);
+        if (itemTs > existingTs || (itemTs === existingTs && Boolean(item.deletedAt))) {
+          map.set(item.id, item);
+        }
+      }
+    }
+    return Array.from(map.values()).filter(
+      (item) => !(item.deletedAt && nowMs - item.deletedAt > TOMBSTONE_TTL_MS)
+    );
+  };
+
   const mergeById = <T extends { id: string; updatedAt?: number }>(a: T[], b: T[]): T[] => {
     const map = new Map<string, T>();
     for (const item of a) map.set(item.id, item);
@@ -442,6 +496,13 @@ export function mergeMeridianPayloads(
     for (const item of newList) map.set(item.id, item);
     return Array.from(map.values());
   };
+
+  const mergedRemindersRaw = mergeVersionedById(older.data.reminders, newer.data.reminders);
+  const { reminders: mergedReminders } = deduplicateReminderClones(mergedRemindersRaw, nowMs);
+  const mergedReminderLists = mergeVersionedById(
+    older.data.reminderLists,
+    newer.data.reminderLists
+  );
 
   const mergedFinance = {
     expenses: mergeSimpleById(older.data.finance.expenses, newer.data.finance.expenses),
@@ -481,8 +542,8 @@ export function mergeMeridianPayloads(
     version: 1,
     exportedAt: new Date(Math.max(localTs, remoteTs, Date.now())).toISOString(),
     data: {
-      reminders: mergeById(older.data.reminders, newer.data.reminders),
-      reminderLists: mergeSimpleById(older.data.reminderLists, newer.data.reminderLists),
+      reminders: mergedReminders,
+      reminderLists: mergedReminderLists,
       academicSubjects: mergeById(older.data.academicSubjects, newer.data.academicSubjects),
       academicActivities: mergeById(older.data.academicActivities, newer.data.academicActivities),
       calendarEvents: mergeById(older.data.calendarEvents, newer.data.calendarEvents),
@@ -696,149 +757,163 @@ export async function connectCloudSync(
  * Se o Gist conectado tiver sido excluído no GitHub (404), recria automaticamente um novo Gist cifrado.
  */
 export async function pushEncryptedSyncNow(): Promise<{ syncedAt: string; updatedLocally: boolean }> {
-  const meta = loadCloudSyncMeta();
-  if (!meta.connected || !meta.gistId || !meta.encToken) {
-    throw new Error('Nuvem não conectada.');
-  }
+  return enqueueSyncTask(async () => {
+    const meta = loadCloudSyncMeta();
+    if (!meta.connected || !meta.gistId || !meta.encToken) {
+      throw new Error('Nuvem não conectada.');
+    }
 
-  const token = await decryptLocalToken(meta.encToken);
-  const localPayload = await buildBackupPayload();
+    const token = await decryptLocalToken(meta.encToken);
+    const localPayload = await buildBackupPayload({ includeDeleted: true });
 
-  let remote: {
-    payload: MeridianBackupPayload;
-    remoteUpdatedAt: string;
-    wasEncrypted: boolean;
-  } | null = null;
+    let remote: {
+      payload: MeridianBackupPayload;
+      remoteUpdatedAt: string;
+      wasEncrypted: boolean;
+    } | null = null;
 
-  try {
-    remote = await pullUnifiedGist(meta.gistId, token);
-  } catch (err) {
-    if (err instanceof GistNotFoundError) {
-      const recreated = await createUnifiedGist(token, localPayload);
+    try {
+      remote = await pullUnifiedGist(meta.gistId, token);
+    } catch (err) {
+      if (err instanceof GistNotFoundError) {
+        const recreated = await createUnifiedGist(token, localPayload);
+        const syncedAt = new Date().toISOString();
+        saveCloudSyncMeta({
+          ...meta,
+          gistId: recreated.gistId,
+          lastSyncedAt: syncedAt,
+          lastRemoteUpdatedAt: recreated.remoteUpdatedAt,
+        });
+        hasPendingLocalChanges = false;
+        return { syncedAt, updatedLocally: false };
+      }
+      throw err;
+    }
+
+    const localHas = hasMeaningfulData(localPayload);
+    const remoteHas = hasMeaningfulData(remote.payload);
+    let updatedLocally = false;
+
+    if (remoteHas && !localHas) {
+      await applyImportedBackup(remote.payload, 'replace', { downloadSafetyBackup: false });
       const syncedAt = new Date().toISOString();
       saveCloudSyncMeta({
         ...meta,
-        gistId: recreated.gistId,
         lastSyncedAt: syncedAt,
-        lastRemoteUpdatedAt: recreated.remoteUpdatedAt,
+        lastRemoteUpdatedAt: remote.remoteUpdatedAt,
       });
-      return { syncedAt, updatedLocally: false };
+      hasPendingLocalChanges = false;
+      return { syncedAt, updatedLocally: true };
     }
-    throw err;
-  }
 
-  const localHas = hasMeaningfulData(localPayload);
-  const remoteHas = hasMeaningfulData(remote.payload);
-  let updatedLocally = false;
+    // Sempre faz merge Last-Write-Wins com tombstones antes de gravar e enviar ao Gist
+    let payloadToPush = localPayload;
+    if (remoteHas) {
+      payloadToPush = mergeMeridianPayloads(localPayload, remote.payload);
+      await applyImportedBackup(payloadToPush, 'replace', { downloadSafetyBackup: false });
+      updatedLocally = true;
+    }
 
-  if (remoteHas && !localHas) {
-    // Dispositivo vazio nunca sobrescreve nuvem populada
-    await applyImportedBackup(remote.payload, 'replace', { downloadSafetyBackup: false });
+    const nextRemoteUpdatedAt = await pushUnifiedGist(meta.gistId, token, payloadToPush);
     const syncedAt = new Date().toISOString();
     saveCloudSyncMeta({
       ...meta,
       lastSyncedAt: syncedAt,
-      lastRemoteUpdatedAt: remote.remoteUpdatedAt,
+      lastRemoteUpdatedAt: nextRemoteUpdatedAt,
     });
-    return { syncedAt, updatedLocally: true };
-  }
+    hasPendingLocalChanges = false;
 
-  let payloadToPush = localPayload;
-  if (
-    remoteHas &&
-    meta.lastRemoteUpdatedAt &&
-    remote.remoteUpdatedAt !== meta.lastRemoteUpdatedAt
-  ) {
-    payloadToPush = mergeMeridianPayloads(localPayload, remote.payload);
-    await applyImportedBackup(payloadToPush, 'replace', { downloadSafetyBackup: false });
-    updatedLocally = true;
-  }
-
-  const nextRemoteUpdatedAt = await pushUnifiedGist(meta.gistId, token, payloadToPush);
-  const syncedAt = new Date().toISOString();
-  saveCloudSyncMeta({
-    ...meta,
-    lastSyncedAt: syncedAt,
-    lastRemoteUpdatedAt: nextRemoteUpdatedAt,
+    return { syncedAt, updatedLocally };
   });
-
-  return { syncedAt, updatedLocally };
 }
 
 /**
- * Sincronização bidirecional inteligente (chamada ao abrir, focar, retornar à aba, a cada 30s ou manualmente).
- * Se o Gist remoto tiver sido apagado no GitHub (404), recria automaticamente um novo Gist cifrado.
+ * Sincronização bidirecional inteligente (fila sequencial sem race condition).
  */
 export async function syncWithCloudNow(): Promise<{ updatedLocally: boolean; syncedAt: string }> {
-  const meta = loadCloudSyncMeta();
-  if (!meta.connected || !meta.gistId || !meta.encToken) {
-    throw new Error('Nuvem não conectada.');
-  }
-
-  const token = await decryptLocalToken(meta.encToken);
-  const localPayload = await buildBackupPayload();
-
-  let remote: {
-    payload: MeridianBackupPayload;
-    remoteUpdatedAt: string;
-    wasEncrypted: boolean;
-  };
-
-  try {
-    remote = await pullUnifiedGist(meta.gistId, token);
-  } catch (err) {
-    if (err instanceof GistNotFoundError) {
-      const recreated = await createUnifiedGist(token, localPayload);
-      const syncedAt = new Date().toISOString();
-      saveCloudSyncMeta({
-        ...meta,
-        gistId: recreated.gistId,
-        lastSyncedAt: syncedAt,
-        lastRemoteUpdatedAt: recreated.remoteUpdatedAt,
-      });
-      return { updatedLocally: false, syncedAt };
+  return enqueueSyncTask(async () => {
+    const meta = loadCloudSyncMeta();
+    if (!meta.connected || !meta.gistId || !meta.encToken) {
+      throw new Error('Nuvem não conectada.');
     }
-    throw err;
-  }
 
-  const localHas = hasMeaningfulData(localPayload);
-  const remoteHas = hasMeaningfulData(remote.payload);
-  const remoteChanged = Boolean(
-    meta.lastRemoteUpdatedAt && remote.remoteUpdatedAt !== meta.lastRemoteUpdatedAt
-  );
-  const missingPdfLocally = Boolean(
-    remote.payload.data.officialCalendarPdf && !localPayload.data.officialCalendarPdf
-  );
-  const localTime = Date.parse(getLocalUpdatedAt() || '') || 0;
-  const remoteTime = Date.parse(remote.remoteUpdatedAt || '') || 0;
+    const token = await decryptLocalToken(meta.encToken);
+    const localPayload = await buildBackupPayload({ includeDeleted: true });
 
-  let updatedLocally = false;
-  let finalRemoteUpdatedAt = remote.remoteUpdatedAt;
+    let remote: {
+      payload: MeridianBackupPayload;
+      remoteUpdatedAt: string;
+      wasEncrypted: boolean;
+    };
 
-  if (remoteHas && !localHas) {
-    await applyImportedBackup(remote.payload, 'replace', { downloadSafetyBackup: false });
-    updatedLocally = true;
-    touchLocalUpdatedAt(remote.remoteUpdatedAt);
-  } else if (remoteHas && (remoteChanged || remoteTime > localTime || missingPdfLocally)) {
-    const merged = localHas ? mergeMeridianPayloads(localPayload, remote.payload) : remote.payload;
-    await applyImportedBackup(merged, 'replace', { downloadSafetyBackup: false });
-    updatedLocally = true;
-    if (localHas && localTime > 0) {
-      finalRemoteUpdatedAt = await pushUnifiedGist(meta.gistId, token, merged);
+    try {
+      remote = await pullUnifiedGist(meta.gistId, token);
+    } catch (err) {
+      if (err instanceof GistNotFoundError) {
+        const recreated = await createUnifiedGist(token, localPayload);
+        const syncedAt = new Date().toISOString();
+        saveCloudSyncMeta({
+          ...meta,
+          gistId: recreated.gistId,
+          lastSyncedAt: syncedAt,
+          lastRemoteUpdatedAt: recreated.remoteUpdatedAt,
+        });
+        hasPendingLocalChanges = false;
+        return { updatedLocally: false, syncedAt };
+      }
+      throw err;
     }
-    touchLocalUpdatedAt(finalRemoteUpdatedAt);
-  } else if (localHas && (!remoteHas || localTime > remoteTime || !remote.wasEncrypted)) {
-    finalRemoteUpdatedAt = await pushUnifiedGist(meta.gistId, token, localPayload);
-  }
 
-  const syncedAt = new Date().toISOString();
-  saveCloudSyncMeta({
-    ...meta,
-    lastSyncedAt: syncedAt,
-    lastRemoteUpdatedAt: finalRemoteUpdatedAt,
+    const localHas = hasMeaningfulData(localPayload);
+    const remoteHas = hasMeaningfulData(remote.payload);
+    const remoteChanged = Boolean(
+      meta.lastRemoteUpdatedAt && remote.remoteUpdatedAt !== meta.lastRemoteUpdatedAt
+    );
+    const missingPdfLocally = Boolean(
+      remote.payload.data.officialCalendarPdf && !localPayload.data.officialCalendarPdf
+    );
+    const localTime = Date.parse(getLocalUpdatedAt() || '') || 0;
+    const remoteTime = Date.parse(remote.remoteUpdatedAt || '') || 0;
+
+    let updatedLocally = false;
+    let finalRemoteUpdatedAt = remote.remoteUpdatedAt;
+
+    if (remoteHas && !localHas && !hasPendingLocalChanges) {
+      await applyImportedBackup(remote.payload, 'replace', { downloadSafetyBackup: false });
+      updatedLocally = true;
+      touchLocalUpdatedAt(remote.remoteUpdatedAt);
+      hasPendingLocalChanges = false;
+    } else if (
+      hasPendingLocalChanges ||
+      (remoteHas && (remoteChanged || remoteTime > localTime || missingPdfLocally))
+    ) {
+      const merged =
+        localHas && remoteHas
+          ? mergeMeridianPayloads(localPayload, remote.payload)
+          : localHas
+            ? localPayload
+            : remote.payload;
+      await applyImportedBackup(merged, 'replace', { downloadSafetyBackup: false });
+      updatedLocally = true;
+      if (hasPendingLocalChanges || (localHas && localTime > 0)) {
+        finalRemoteUpdatedAt = await pushUnifiedGist(meta.gistId, token, merged);
+      }
+      touchLocalUpdatedAt(finalRemoteUpdatedAt);
+      hasPendingLocalChanges = false;
+    } else if (localHas && (!remoteHas || localTime > remoteTime || !remote.wasEncrypted)) {
+      finalRemoteUpdatedAt = await pushUnifiedGist(meta.gistId, token, localPayload);
+      hasPendingLocalChanges = false;
+    }
+
+    const syncedAt = new Date().toISOString();
+    saveCloudSyncMeta({
+      ...meta,
+      lastSyncedAt: syncedAt,
+      lastRemoteUpdatedAt: finalRemoteUpdatedAt,
+    });
+
+    return { updatedLocally, syncedAt };
   });
-
-  return { updatedLocally, syncedAt };
 }
 
 /**

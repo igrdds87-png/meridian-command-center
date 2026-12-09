@@ -163,6 +163,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const initialLockCheckedRef = useRef(false);
   const pushTimerRef = useRef<number | null>(null);
   const syncInFlightRef = useRef(false);
+  const pendingPushRef = useRef(false);
 
   // Sincronização automática do tema Claro (Marfim) / Escuro (Obsidiana)
   useEffect(() => {
@@ -216,33 +217,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!meta.connected) setCloudError('');
   }, []);
 
+  const runQueuedCloudPush = useCallback(async () => {
+    if (syncInFlightRef.current) {
+      pendingPushRef.current = true;
+      return;
+    }
+    syncInFlightRef.current = true;
+    pendingPushRef.current = false;
+    setCloudStatus('syncing');
+    setCloudError('');
+    try {
+      const res = await pushEncryptedSyncNow();
+      setCloudMeta(loadCloudSyncMeta());
+      setCloudStatus('synced');
+      if (res.updatedLocally) {
+        const snapshot = await loadAllData();
+        setData(snapshot);
+      }
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudError(err instanceof Error ? err.message : 'Sem conexão. Salvo localmente.');
+    } finally {
+      syncInFlightRef.current = false;
+      if (pendingPushRef.current) {
+        pendingPushRef.current = false;
+        void runQueuedCloudPush();
+      }
+    }
+  }, []);
+
   const scheduleCloudPush = useCallback(() => {
     const meta = loadCloudSyncMeta();
     if (!meta.connected) return;
     touchLocalUpdatedAt();
+    pendingPushRef.current = true;
     if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
 
-    pushTimerRef.current = window.setTimeout(async () => {
-      if (syncInFlightRef.current) return;
-      syncInFlightRef.current = true;
-      setCloudStatus('syncing');
-      setCloudError('');
-      try {
-        const res = await pushEncryptedSyncNow();
-        setCloudMeta(loadCloudSyncMeta());
-        setCloudStatus('synced');
-        if (res.updatedLocally) {
-          const snapshot = await loadAllData();
-          setData(snapshot);
-        }
-      } catch (err) {
-        setCloudStatus('error');
-        setCloudError(err instanceof Error ? err.message : 'Sem conexão. Salvo localmente.');
-      } finally {
-        syncInFlightRef.current = false;
-      }
-    }, 650);
-  }, []);
+    pushTimerRef.current = window.setTimeout(() => {
+      void runQueuedCloudPush();
+    }, 350);
+  }, [runQueuedCloudPush]);
 
   const refreshData = useCallback(
     async (opts?: { skipCloudPush?: boolean }) => {
@@ -299,9 +313,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       } finally {
         syncInFlightRef.current = false;
+        if (pendingPushRef.current) {
+          pendingPushRef.current = false;
+          void runQueuedCloudPush();
+        }
       }
     },
-    [refreshData, showToast]
+    [refreshData, runQueuedCloudPush, showToast]
   );
 
   useEffect(() => {

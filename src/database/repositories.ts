@@ -37,13 +37,89 @@ export interface MeridianSnapshot {
   trips: Trip[];
 }
 
-export async function loadAllData(): Promise<MeridianSnapshot> {
+export const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
+export const REMINDER_DEDUP_WINDOW_MS = 5_000; // 5 segundos
+
+function normalizeDedupKey(raw: string): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getVersionTimestamp(item: { updatedAt?: number; deletedAt?: number | null }): number {
+  return Math.max(Number(item.updatedAt) || 0, Number(item.deletedAt) || 0);
+}
+
+function dedupeVersionedById<T extends { id: string; updatedAt?: number; deletedAt?: number | null }>(
+  items: T[]
+): T[] {
+  const map = new Map<string, T>();
+  for (const item of items) {
+    if (!item || !item.id) continue;
+    const prev = map.get(item.id);
+    if (!prev || getVersionTimestamp(item) >= getVersionTimestamp(prev)) {
+      map.set(item.id, item);
+    }
+  }
+  return Array.from(map.values());
+}
+
+export function deduplicateReminderClones(
+  reminders: Reminder[],
+  now: number = Date.now()
+): { reminders: Reminder[]; tombstonedClones: Reminder[] } {
+  const byId = dedupeVersionedById(reminders);
+  const active = byId
+    .filter((r) => !r.deletedAt)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const deleted = byId.filter((r) => Boolean(r.deletedAt));
+
+  const keptActive: Reminder[] = [];
+  const tombstonedClones: Reminder[] = [];
+
+  for (const rem of active) {
+    const titleKey = normalizeDedupKey(rem.title);
+    const descKey = normalizeDedupKey(rem.description);
+    const duplicateOf = keptActive.find(
+      (existing) =>
+        normalizeDedupKey(existing.title) === titleKey &&
+        existing.listId === rem.listId &&
+        (existing.date || '') === (rem.date || '') &&
+        (existing.recurrence || 'Nenhuma') === (rem.recurrence || 'Nenhuma') &&
+        normalizeDedupKey(existing.description) === descKey &&
+        Math.abs((rem.createdAt || 0) - (existing.createdAt || 0)) <= REMINDER_DEDUP_WINDOW_MS
+    );
+
+    if (duplicateOf) {
+      tombstonedClones.push({
+        ...rem,
+        deletedAt: now,
+        updatedAt: now,
+      });
+    } else {
+      keptActive.push(rem);
+    }
+  }
+
+  return {
+    reminders: [...keptActive, ...deleted, ...tombstonedClones],
+    tombstonedClones,
+  };
+}
+
+export async function loadAllData(options?: {
+  includeDeleted?: boolean;
+}): Promise<MeridianSnapshot> {
   await ensureInitialStores();
   const db = await getDb();
+  const now = Date.now();
 
   const [
-    reminders,
-    reminderLists,
+    rawReminders,
+    rawReminderLists,
     academicSubjects,
     academicActivities,
     officialCalendarPdf,
@@ -66,6 +142,42 @@ export async function loadAllData(): Promise<MeridianSnapshot> {
     db.get('financeStore', 'state'),
     db.getAll('viagens'),
   ]);
+
+  // Limpa clones perfeitos criados em <5s pelo bug anterior e pruna tombstones > 30 dias
+  const { reminders: dedupedReminders, tombstonedClones } = deduplicateReminderClones(
+    rawReminders,
+    now
+  );
+  const expiredRemIds = dedupedReminders
+    .filter((r) => r.deletedAt && now - r.deletedAt > TOMBSTONE_TTL_MS)
+    .map((r) => r.id);
+  const dedupedLists = dedupeVersionedById(rawReminderLists);
+  const expiredListIds = dedupedLists
+    .filter((l) => l.deletedAt && now - l.deletedAt > TOMBSTONE_TTL_MS)
+    .map((l) => l.id);
+
+  if (tombstonedClones.length > 0 || expiredRemIds.length > 0 || expiredListIds.length > 0) {
+    const cleanupTx = db.transaction(['reminders', 'reminderLists'], 'readwrite');
+    for (const clone of tombstonedClones) {
+      await cleanupTx.objectStore('reminders').put(clone);
+    }
+    for (const id of expiredRemIds) {
+      await cleanupTx.objectStore('reminders').delete(id);
+    }
+    for (const id of expiredListIds) {
+      await cleanupTx.objectStore('reminderLists').delete(id);
+    }
+    await cleanupTx.done;
+  }
+
+  const expiredRemSet = new Set(expiredRemIds);
+  const expiredListSet = new Set(expiredListIds);
+  const allReminders = dedupedReminders.filter((r) => !expiredRemSet.has(r.id));
+  const allLists = dedupedLists.filter((l) => !expiredListSet.has(l.id));
+
+  const includeDeleted = Boolean(options?.includeDeleted);
+  const reminders = includeDeleted ? allReminders : allReminders.filter((r) => !r.deletedAt);
+  const reminderLists = includeDeleted ? allLists : allLists.filter((l) => !l.deletedAt);
 
   const mergedPrefs: UserPreferences = {
     ...DEFAULT_USER_PREFERENCES,
@@ -127,11 +239,36 @@ export async function saveReminder(
 ): Promise<Reminder> {
   const db = await getDb();
   const now = Date.now();
+
+  // Guarda de idempotência (5 segundos): bloqueia duplicação por clique duplo / re-render / IA
+  if (!input.id) {
+    const existingAll = await db.getAll('reminders');
+    const titleKey = normalizeDedupKey(input.title);
+    const duplicate = existingAll.find(
+      (r) =>
+        !r.deletedAt &&
+        normalizeDedupKey(r.title) === titleKey &&
+        r.listId === input.listId &&
+        (r.date || '') === (input.date || '') &&
+        now - (r.createdAt || 0) <= REMINDER_DEDUP_WINDOW_MS
+    );
+    if (duplicate) {
+      return duplicate;
+    }
+  }
+
+  const uniqueId =
+    input.id ||
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `rem_${crypto.randomUUID()}`
+      : generateId('rem'));
+
   const record: Reminder = {
     ...input,
-    id: input.id || generateId('rem'),
+    id: uniqueId,
     createdAt: input.createdAt || now,
     updatedAt: now,
+    deletedAt: input.deletedAt ?? null,
   };
   await db.put('reminders', record);
   return record;
@@ -177,7 +314,15 @@ export async function toggleReminderCompleted(reminder: Reminder): Promise<{ upd
 
 export async function deleteReminder(id: string): Promise<void> {
   const db = await getDb();
-  await db.delete('reminders', id);
+  const now = Date.now();
+  const existing = await db.get('reminders', id);
+  if (existing) {
+    await db.put('reminders', {
+      ...existing,
+      deletedAt: now,
+      updatedAt: now,
+    });
+  }
 }
 
 export async function saveReminderList(
@@ -186,12 +331,34 @@ export async function saveReminderList(
   id?: string
 ): Promise<ReminderList> {
   const db = await getDb();
+  const now = Date.now();
+  const trimmed = name.trim();
+
+  if (!id) {
+    const allLists = await db.getAll('reminderLists');
+    const nameKey = normalizeDedupKey(trimmed);
+    const activeMatch = allLists.find(
+      (l) => !l.deletedAt && normalizeDedupKey(l.name) === nameKey
+    );
+    if (activeMatch) {
+      return activeMatch;
+    }
+  }
+
   const existing = id ? await db.get('reminderLists', id) : undefined;
+  const uniqueId =
+    id ||
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `list_${crypto.randomUUID()}`
+      : generateId('list'));
+
   const record: ReminderList = {
-    id: id || generateId('list'),
-    name: name.trim(),
+    id: uniqueId,
+    name: trimmed,
     color,
     isDefault: existing?.isDefault || false,
+    updatedAt: now,
+    deletedAt: null,
   };
   await db.put('reminderLists', record);
   return record;
@@ -199,18 +366,30 @@ export async function saveReminderList(
 
 export async function deleteReminderList(id: string): Promise<number> {
   const db = await getDb();
+  const now = Date.now();
   const tx = db.transaction(['reminderLists', 'reminders'], 'readwrite');
   const allRem = await tx.objectStore('reminders').getAll();
   let deletedReminders = 0;
 
   for (const r of allRem) {
-    if (r.listId === id) {
-      await tx.objectStore('reminders').delete(r.id);
+    if (r.listId === id && !r.deletedAt) {
+      await tx.objectStore('reminders').put({
+        ...r,
+        deletedAt: now,
+        updatedAt: now,
+      });
       deletedReminders += 1;
     }
   }
 
-  await tx.objectStore('reminderLists').delete(id);
+  const existingList = await tx.objectStore('reminderLists').get(id);
+  if (existingList) {
+    await tx.objectStore('reminderLists').put({
+      ...existingList,
+      deletedAt: now,
+      updatedAt: now,
+    });
+  }
   await tx.done;
   return deletedReminders;
 }

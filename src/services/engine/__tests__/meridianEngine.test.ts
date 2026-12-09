@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { MeridianSnapshot } from '../../../database/repositories';
-import type { CalendarEvent, Reminder, ReminderList } from '../../../database/types';
+import { deduplicateReminderClones, type MeridianSnapshot } from '../../../database/repositories';
+import type { CalendarEvent, MeridianBackupPayload, Reminder, ReminderList } from '../../../database/types';
 import {
   DEFAULT_FINANCE_DATA,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_USER_PREFERENCES,
 } from '../../../database/db';
+import { mergeMeridianPayloads } from '../../cloudSync';
 import { extractJson, pickBestGroqTextModel } from '../groqLlmService';
 import { runMeridianGroqEngine, type MeridianEngineAdapter } from '../intentRouter';
 import { resolveListName } from '../listResolver';
@@ -184,5 +185,87 @@ describe('Plano B: Motor Groq + Fuse.js (Fail-Fast) — A Meridian', () => {
       'llama-3.1-8b-instant'
     );
     expect(pickBestGroqTextModel(['whisper-large-v3', 'playai-tts'])).toBeNull();
+  });
+
+  it('7. Tombstone Last-Write-Wins: lembrete excluído localmente NÃO ressuscita no merge com o Gist', () => {
+    const basePayload = (reminders: Reminder[], exportedAt: string): MeridianBackupPayload => ({
+      app: 'MERIDIAN_COMMAND_CENTER',
+      version: 1,
+      exportedAt,
+      data: {
+        reminders,
+        reminderLists: [{ id: 'list-geral', name: 'Geral', updatedAt: 1000, deletedAt: null }],
+        academicSubjects: [],
+        academicActivities: [],
+        calendarEvents: [],
+        appLinks: [],
+        userPreferences: { ...DEFAULT_USER_PREFERENCES },
+        notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS },
+        finance: structuredClone(DEFAULT_FINANCE_DATA),
+        trips: [],
+      },
+    });
+
+    const now = Date.now();
+    const remoteOldActive: Reminder = {
+      id: 'rem-uuid-1',
+      title: 'Shampoo',
+      description: '',
+      date: '2027-01-01',
+      time: '',
+      priority: 'Normal',
+      listId: 'list-geral',
+      recurrence: 'Mensal',
+      completed: false,
+      completedAt: null,
+      createdAt: now - 10_000,
+      updatedAt: now - 5_000,
+      deletedAt: null,
+    };
+
+    const localDeleted: Reminder = {
+      ...remoteOldActive,
+      updatedAt: now - 1_000,
+      deletedAt: now - 1_000,
+    };
+
+    const merged = mergeMeridianPayloads(
+      basePayload([localDeleted], new Date(now).toISOString()),
+      basePayload([remoteOldActive], new Date(now - 4_000).toISOString())
+    );
+
+    expect(merged.data.reminders).toHaveLength(1);
+    expect(merged.data.reminders[0].deletedAt).toBe(now - 1_000);
+    // Itens visíveis na UI (filtrando !deletedAt) = 0
+    expect(merged.data.reminders.filter((r) => !r.deletedAt)).toHaveLength(0);
+  });
+
+  it('8. Deduplicação de clones criados com <5s de diferença mantém apenas 1 exemplar ativo', () => {
+    const baseRem: Reminder = {
+      id: 'rem-a',
+      title: 'Shampoo e condicionador',
+      description: '',
+      date: '2027-01-01',
+      time: '',
+      priority: 'Normal',
+      listId: 'list-ch',
+      recurrence: 'Mensal',
+      completed: false,
+      completedAt: null,
+      createdAt: 100_000,
+      updatedAt: 100_000,
+      deletedAt: null,
+    };
+    const cloneRem: Reminder = {
+      ...baseRem,
+      id: 'rem-b',
+      createdAt: 101_200,
+      updatedAt: 101_200,
+    };
+
+    const { reminders, tombstonedClones } = deduplicateReminderClones([baseRem, cloneRem], 200_000);
+    expect(tombstonedClones).toHaveLength(1);
+    expect(reminders.filter((r) => !r.deletedAt)).toHaveLength(1);
+    expect(reminders.filter((r) => Boolean(r.deletedAt))).toHaveLength(1);
   });
 });

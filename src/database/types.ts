@@ -25,6 +25,8 @@ export interface ReminderList {
   name: string;
   color?: ListAccentColor;
   isDefault?: boolean;
+  updatedAt?: number;
+  deletedAt?: number | null;
 }
 
 export interface Reminder {
@@ -44,6 +46,7 @@ export interface Reminder {
   completedAt: string | null;
   createdAt: number;
   updatedAt: number;
+  deletedAt?: number | null;
 }
 
 export type AcademicActivityType =
