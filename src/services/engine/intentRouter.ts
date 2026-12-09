@@ -206,7 +206,9 @@ Formato JSON exato:
     "valor": null,
     "dataInicio": "YYYY-MM-DD",
     "horario": null,
-    "recorrencia": "nenhuma | diaria | semanal | mensal | anual",
+    "recorrencia": "nenhuma | diaria | semanal | quinzenal | mensal | anual | personalizada",
+    "intervalo": null,
+    "unidadeRecorrencia": "dias | semanas | meses | anos | null",
     "diaDoMes": null,
     "diasSemanaRecorrentes": [],
     "recorrenteContinuo": false,
@@ -297,16 +299,45 @@ export async function runMeridianGroqEngine(
     }
 
     const recRaw = stripAccents(String(d.recorrencia || 'nenhuma'));
-    const recorrencia: 'nenhuma' | 'diaria' | 'semanal' | 'mensal' | 'anual' =
+    const recorrencia:
+      | 'nenhuma'
+      | 'diaria'
+      | 'semanal'
+      | 'quinzenal'
+      | 'mensal'
+      | 'anual'
+      | 'personalizada' =
       recRaw === 'mensal'
         ? 'mensal'
-        : recRaw === 'semanal'
-          ? 'semanal'
-          : recRaw === 'diaria'
-            ? 'diaria'
-            : recRaw === 'anual'
-              ? 'anual'
-              : 'nenhuma';
+        : recRaw === 'quinzenal'
+          ? 'quinzenal'
+          : recRaw === 'semanal'
+            ? 'semanal'
+            : recRaw === 'diaria'
+              ? 'diaria'
+              : recRaw === 'anual'
+                ? 'anual'
+                : recRaw === 'personalizada'
+                  ? 'personalizada'
+                  : 'nenhuma';
+
+    const rawInterval = Number(d.intervalo);
+    const intervalNum =
+      Number.isInteger(rawInterval) && rawInterval >= 1 && rawInterval <= 365
+        ? rawInterval
+        : recorrencia === 'quinzenal'
+          ? 2
+          : 1;
+
+    const unitRaw = stripAccents(String(d.unidadeRecorrencia || ''));
+    const customUnit: 'days' | 'weeks' | 'months' | 'years' =
+      unitRaw === 'semanas' || unitRaw === 'semana'
+        ? 'weeks'
+        : unitRaw === 'meses' || unitRaw === 'mes'
+          ? 'months'
+          : unitRaw === 'anos' || unitRaw === 'ano'
+            ? 'years'
+            : 'days';
 
     const weekdayNums = Array.from(
       new Set(
@@ -325,7 +356,10 @@ export async function runMeridianGroqEngine(
       if (!finalDate || finalDate < todayStr) {
         finalDate = getNextMonthlyOccurrenceDate(diaDoMes, todayStr);
       }
-    } else if (recorrencia === 'semanal' && weekdayNums.length > 0) {
+    } else if (
+      (recorrencia === 'semanal' || recorrencia === 'quinzenal' || (recorrencia === 'personalizada' && customUnit === 'weeks')) &&
+      weekdayNums.length > 0
+    ) {
       if (!finalDate || finalDate < todayStr) {
         finalDate = getNextWeeklyOccurrenceDate(weekdayNums, todayStr, false);
       }
@@ -341,20 +375,32 @@ export async function runMeridianGroqEngine(
       nenhuma: 'Nenhuma',
       diaria: 'Diária',
       semanal: 'Semanal',
+      quinzenal: 'Quinzenal',
       mensal: 'Mensal',
       anual: 'Anual',
+      personalizada: 'Personalizada',
     };
 
     const recurrenceConfig: RecurrenceConfig =
       recorrencia === 'mensal'
         ? { frequency: 'monthly', ...(diaDoMes ? { dayOfMonth: diaDoMes } : {}) }
-        : recorrencia === 'semanal'
-          ? { frequency: 'weekly', weekdays: weekdayNums }
-          : recorrencia === 'diaria'
-            ? { frequency: 'daily' }
-            : recorrencia === 'anual'
-              ? { frequency: 'yearly' }
-              : { frequency: 'none' };
+        : recorrencia === 'quinzenal'
+          ? { frequency: 'biweekly', interval: 2, weekdays: weekdayNums }
+          : recorrencia === 'semanal'
+            ? { frequency: 'weekly', interval: intervalNum, weekdays: weekdayNums }
+            : recorrencia === 'personalizada'
+              ? {
+                  frequency: 'custom',
+                  interval: intervalNum,
+                  unit: customUnit,
+                  ...(customUnit === 'weeks' && weekdayNums.length > 0 ? { weekdays: weekdayNums } : {}),
+                  ...(customUnit === 'months' && diaDoMes ? { dayOfMonth: diaDoMes } : {}),
+                }
+              : recorrencia === 'diaria'
+                ? { frequency: 'daily', interval: intervalNum }
+                : recorrencia === 'anual'
+                  ? { frequency: 'yearly', interval: intervalNum }
+                  : { frequency: 'none' };
 
     const recorrenteContinuo =
       recorrencia !== 'nenhuma' && Boolean(d.recorrenteContinuo ?? true);

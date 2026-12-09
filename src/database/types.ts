@@ -6,16 +6,33 @@ export type PriorityLevel = 'Baixa' | 'Normal' | 'Alta';
  * - Nova estrutura RecurrenceConfig para Diariamente, Semanalmente (múltiplos dias),
  *   Mensalmente, Anualmente e Personalizada (a cada X dias ou semanas).
  */
-export type RecurrenceRule = 'Nenhuma' | 'Diária' | 'Dias úteis' | 'Semanal' | 'Mensal' | 'Anual' | 'Personalizada';
+export type RecurrenceRule =
+  | 'Nenhuma'
+  | 'Diária'
+  | 'Dias úteis'
+  | 'Semanal'
+  | 'Quinzenal'
+  | 'Mensal'
+  | 'Anual'
+  | 'Personalizada';
 
-export type RecurrenceFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
+export type RecurrenceFrequency =
+  | 'none'
+  | 'daily'
+  | 'weekly'
+  | 'biweekly'
+  | 'monthly'
+  | 'yearly'
+  | 'custom';
+
+export type RecurrenceUnit = 'days' | 'weeks' | 'months' | 'years';
 
 export interface RecurrenceConfig {
   frequency: RecurrenceFrequency;
-  weekdays?: number[]; // 0=Dom .. 6=Sáb (para frequency === 'weekly')
-  dayOfMonth?: number; // 1..31 (para frequency === 'monthly')
-  interval?: number; // >= 1 (para frequency === 'custom')
-  unit?: 'days' | 'weeks'; // para frequency === 'custom'
+  weekdays?: number[]; // 0=Dom .. 6=Sáb (para 'weekly', 'biweekly' ou 'custom' com unit === 'weeks')
+  dayOfMonth?: number; // 1..31 (para 'monthly' ou 'custom' com unit === 'months')
+  interval?: number; // >= 1 (ex.: 2 para quinzenal / a cada 2 semanas / a cada 3 meses)
+  unit?: RecurrenceUnit; // para frequency === 'custom'
 }
 
 export type ListAccentColor = 'graphite' | 'slate' | 'sage' | 'amber' | 'rose' | 'plum';

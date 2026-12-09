@@ -29,11 +29,14 @@ import type {
   RecurrenceConfig,
   RecurrenceFrequency,
   RecurrenceRule,
+  RecurrenceUnit,
   Reminder,
   ReminderList,
 } from '../../database/types';
 import {
   WEEKDAYS_SHORT,
+  computeNextRecurrenceDate,
+  formatFullDatePtBr,
   formatRecurrenceSummary,
   formatShortDatePtBr,
   getTodayStr,
@@ -63,6 +66,8 @@ function frequencyToRuleLabel(freq: RecurrenceFrequency): RecurrenceRule {
       return 'Diária';
     case 'weekly':
       return 'Semanal';
+    case 'biweekly':
+      return 'Quinzenal';
     case 'monthly':
       return 'Mensal';
     case 'yearly':
@@ -95,7 +100,7 @@ export function RemindersPage() {
     frequency: 'none' as RecurrenceFrequency,
     weekdays: [] as number[],
     customInterval: 2,
-    customUnit: 'days' as 'days' | 'weeks',
+    customUnit: 'weeks' as RecurrenceUnit,
   });
   const [formError, setFormError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<Reminder | null>(null);
@@ -215,22 +220,38 @@ export function RemindersPage() {
     try {
       const resolvedDate = form.date || (form.frequency !== 'none' ? getTodayStr() : '');
       const monthlyDay =
-        form.frequency === 'monthly' && resolvedDate
+        (form.frequency === 'monthly' ||
+          (form.frequency === 'custom' && form.customUnit === 'months')) &&
+        resolvedDate
           ? Number(resolvedDate.split('-')[2]) || editing?.diaDoMes || 1
           : undefined;
 
       const recurrenceConfig: RecurrenceConfig =
         form.frequency === 'weekly'
-          ? { frequency: 'weekly', weekdays: form.weekdays }
-          : form.frequency === 'monthly'
-            ? { frequency: 'monthly', ...(monthlyDay ? { dayOfMonth: monthlyDay } : {}) }
-            : form.frequency === 'custom'
-              ? {
-                  frequency: 'custom',
-                  interval: Math.max(1, Math.trunc(form.customInterval || 1)),
-                  unit: form.customUnit,
-                }
-              : { frequency: form.frequency };
+          ? { frequency: 'weekly', interval: 1, weekdays: form.weekdays }
+          : form.frequency === 'biweekly'
+            ? { frequency: 'biweekly', interval: 2, weekdays: form.weekdays }
+            : form.frequency === 'monthly'
+              ? { frequency: 'monthly', ...(monthlyDay ? { dayOfMonth: monthlyDay } : {}) }
+              : form.frequency === 'custom'
+                ? {
+                    frequency: 'custom',
+                    interval: Math.max(1, Math.trunc(form.customInterval || 1)),
+                    unit: form.customUnit,
+                    ...(form.customUnit === 'weeks' && form.weekdays.length > 0
+                      ? { weekdays: form.weekdays }
+                      : {}),
+                    ...(form.customUnit === 'months' && monthlyDay
+                      ? { dayOfMonth: monthlyDay }
+                      : {}),
+                  }
+                : { frequency: form.frequency };
+
+      const hasWeekdays =
+        (form.frequency === 'weekly' ||
+          form.frequency === 'biweekly' ||
+          (form.frequency === 'custom' && form.customUnit === 'weeks')) &&
+        form.weekdays.length > 0;
 
       await saveReminder({
         id: editing?.id,
@@ -244,9 +265,7 @@ export function RemindersPage() {
         recurrence: frequencyToRuleLabel(form.frequency),
         recurrenceConfig,
         ...(monthlyDay ? { diaDoMes: monthlyDay } : {}),
-        ...(form.frequency === 'weekly' && form.weekdays.length > 0
-          ? { diasSemanaRecorrentes: form.weekdays }
-          : {}),
+        ...(hasWeekdays ? { diasSemanaRecorrentes: form.weekdays } : {}),
         ...(form.frequency !== 'none' ? { recorrenteContinuo: true } : {}),
         completed: editing?.completed || false,
         completedAt: editing?.completedAt || null,
@@ -790,30 +809,13 @@ export function RemindersPage() {
             >
               <option value="none">Não repetir</option>
               <option value="daily">Diariamente</option>
-              <option value="weekly">Semanalmente (escolher dias da semana)</option>
+              <option value="weekly">Semanalmente (toda semana)</option>
+              <option value="biweekly">Quinzenalmente (uma semana sim, outra não)</option>
               <option value="monthly">Mensalmente (1x ao mês)</option>
               <option value="yearly">Anualmente (1x ao ano)</option>
-              <option value="custom">Personalizada (a cada X dias ou semanas)</option>
+              <option value="custom">Personalizada (a cada X dias, semanas, meses ou anos)</option>
             </select>
           </label>
-
-          {form.frequency === 'weekly' && (
-            <div className="field">
-              <span className="field-label">Dias da semana (selecione 1 ou mais)</span>
-              <div className="weekday-picker">
-                {WEEKDAYS_SHORT.map((label, idx) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className={`weekday-pill ${form.weekdays.includes(idx) ? 'active' : ''}`}
-                    onClick={() => toggleWeekday(idx)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {form.frequency === 'custom' && (
             <div className="form-row-2">
@@ -837,15 +839,81 @@ export function RemindersPage() {
                   className="select"
                   value={form.customUnit}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, customUnit: e.target.value as 'days' | 'weeks' }))
+                    setForm((f) => ({ ...f, customUnit: e.target.value as RecurrenceUnit }))
                   }
                 >
                   <option value="days">Dias</option>
                   <option value="weeks">Semanas</option>
+                  <option value="months">Meses</option>
+                  <option value="years">Anos</option>
                 </select>
               </label>
             </div>
           )}
+
+          {(form.frequency === 'weekly' ||
+            form.frequency === 'biweekly' ||
+            (form.frequency === 'custom' && form.customUnit === 'weeks')) && (
+            <div className="field">
+              <span className="field-label">
+                {form.frequency === 'biweekly'
+                  ? 'Dias da semana (a cada 2 semanas)'
+                  : form.frequency === 'custom'
+                    ? `Dias da semana (a cada ${form.customInterval} ${form.customInterval === 1 ? 'semana' : 'semanas'})`
+                    : 'Dias da semana (selecione 1 ou mais)'}
+              </span>
+              <div className="weekday-picker">
+                {WEEKDAYS_SHORT.map((label, idx) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`weekday-pill ${form.weekdays.includes(idx) ? 'active' : ''}`}
+                    onClick={() => toggleWeekday(idx)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {form.frequency !== 'none' && (() => {
+            const basePreviewDate = isValidDateStr(form.date) ? form.date : today;
+            const previewCfg: RecurrenceConfig =
+              form.frequency === 'weekly'
+                ? { frequency: 'weekly', interval: 1, weekdays: form.weekdays }
+                : form.frequency === 'biweekly'
+                  ? { frequency: 'biweekly', interval: 2, weekdays: form.weekdays }
+                  : form.frequency === 'monthly'
+                    ? { frequency: 'monthly', dayOfMonth: Number(basePreviewDate.split('-')[2]) || 1 }
+                    : form.frequency === 'custom'
+                      ? {
+                          frequency: 'custom',
+                          interval: Math.max(1, Math.trunc(form.customInterval || 1)),
+                          unit: form.customUnit,
+                          ...(form.customUnit === 'weeks' ? { weekdays: form.weekdays } : {}),
+                          ...(form.customUnit === 'months'
+                            ? { dayOfMonth: Number(basePreviewDate.split('-')[2]) || 1 }
+                            : {}),
+                        }
+                      : { frequency: form.frequency };
+            const nextPreview = computeNextRecurrenceDate(
+              basePreviewDate,
+              frequencyToRuleLabel(form.frequency),
+              previewCfg
+            );
+            return nextPreview ? (
+              <p
+                style={{
+                  margin: '-4px 0 8px',
+                  fontSize: '0.78rem',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                Próxima repetição após concluir: {formatFullDatePtBr(nextPreview)}
+              </p>
+            ) : null;
+          })()}
 
           <div className="form-actions" style={{ justifyContent: editing ? 'space-between' : 'flex-end' }}>
             {editing && (

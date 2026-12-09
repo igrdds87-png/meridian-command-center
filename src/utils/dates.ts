@@ -217,12 +217,14 @@ export function normalizeRecurrenceConfig(
       return { frequency: 'weekly', weekdays: [1, 2, 3, 4, 5] };
     case 'Semanal':
       return { frequency: 'weekly', weekdays: [] };
+    case 'Quinzenal':
+      return { frequency: 'biweekly', interval: 2, weekdays: [] };
     case 'Mensal':
       return { frequency: 'monthly' };
     case 'Anual':
       return { frequency: 'yearly' };
     case 'Personalizada':
-      return { frequency: 'custom', interval: 2, unit: 'days' };
+      return { frequency: 'custom', interval: 2, unit: 'weeks' };
     default:
       return { frequency: 'none' };
   }
@@ -239,18 +241,73 @@ export function formatRecurrenceSummary(rule: RecurrenceRule, config?: Recurrenc
     return 'Mensalmente';
   }
   if (cfg.frequency === 'yearly') return 'Anualmente';
-  if (cfg.frequency === 'weekly') {
+  if (cfg.frequency === 'biweekly') {
     const days = [...new Set(cfg.weekdays || [])].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
+    return days.length > 0
+      ? `A cada 2 semanas (${days.map((d) => WEEKDAYS_SHORT[d]).join(', ')})`
+      : 'A cada 2 semanas';
+  }
+  if (cfg.frequency === 'weekly') {
+    const interval = Math.max(1, Math.trunc(cfg.interval || 1));
+    const days = [...new Set(cfg.weekdays || [])].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
+    if (interval > 1) {
+      return days.length > 0
+        ? `A cada ${interval} semanas (${days.map((d) => WEEKDAYS_SHORT[d]).join(', ')})`
+        : `A cada ${interval} semanas`;
+    }
     if (days.length === 0) return 'Semanalmente';
     if (days.length === 5 && days.join(',') === '1,2,3,4,5') return 'Dias úteis';
     return `Semanal (${days.map((d) => WEEKDAYS_SHORT[d]).join(', ')})`;
   }
   if (cfg.frequency === 'custom') {
-    const interval = Math.max(1, cfg.interval || 1);
-    const unit = cfg.unit === 'weeks' ? (interval === 1 ? 'semana' : 'semanas') : interval === 1 ? 'dia' : 'dias';
-    return `A cada ${interval} ${unit}`;
+    const interval = Math.max(1, Math.trunc(cfg.interval || 1));
+    const unit = cfg.unit || 'days';
+    if (unit === 'weeks') {
+      const days = [...new Set(cfg.weekdays || [])].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
+      const base = interval === 1 ? 'Toda semana' : `A cada ${interval} semanas`;
+      return days.length > 0 ? `${base} (${days.map((d) => WEEKDAYS_SHORT[d]).join(', ')})` : base;
+    }
+    if (unit === 'months') {
+      const base = interval === 1 ? 'Todo mês' : `A cada ${interval} meses`;
+      return cfg.dayOfMonth && cfg.dayOfMonth >= 1 && cfg.dayOfMonth <= 31
+        ? `${base} (dia ${cfg.dayOfMonth})`
+        : base;
+    }
+    if (unit === 'years') {
+      return interval === 1 ? 'Todo ano' : `A cada ${interval} anos`;
+    }
+    return interval === 1 ? 'Todos os dias' : `A cada ${interval} dias`;
   }
   return 'Não repetir';
+}
+
+function computeNextWeeklyWithInterval(
+  currentDate: string,
+  intervalWeeks: number,
+  weekdays?: number[]
+): string {
+  const safeInterval = Math.max(1, Math.trunc(intervalWeeks || 1));
+  const validDays = [...new Set(weekdays || [])]
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+    .sort((a, b) => a - b);
+
+  if (validDays.length === 0) {
+    return addDays(currentDate, safeInterval * 7);
+  }
+
+  const baseDow = parseLocalDate(currentDate).getDay();
+
+  // 1. Verifica se ainda existe um dia marcado mais adiante nesta mesma semana (Dom=0..Sáb=6)
+  const laterThisWeek = validDays.find((d) => d > baseDow);
+  if (laterThisWeek !== undefined) {
+    return addDays(currentDate, laterThisWeek - baseDow);
+  }
+
+  // 2. Caso contrário, pula `safeInterval` semanas a partir do domingo da semana atual
+  // e cai no primeiro dia da semana selecionado (ex.: Sáb 19/12 + 2 semanas -> Sáb 02/01)
+  const daysBackToSunday = -baseDow;
+  const firstSelectedDow = validDays[0];
+  return addDays(currentDate, daysBackToSunday + safeInterval * 7 + firstSelectedDow);
 }
 
 export function computeNextRecurrenceDate(
@@ -262,43 +319,52 @@ export function computeNextRecurrenceDate(
   const cfg = normalizeRecurrenceConfig(recurrence, config);
 
   if (cfg.frequency === 'none') return null;
-  if (cfg.frequency === 'daily') return addDays(currentDate, 1);
+  if (cfg.frequency === 'daily') return addDays(currentDate, Math.max(1, Math.trunc(cfg.interval || 1)));
   if (cfg.frequency === 'monthly') {
+    const stepMonths = Math.max(1, Math.trunc(cfg.interval || 1));
     if (cfg.dayOfMonth && cfg.dayOfMonth >= 1 && cfg.dayOfMonth <= 31) {
       const dt = parseLocalDate(currentDate);
       dt.setDate(1);
-      dt.setMonth(dt.getMonth() + 1);
+      dt.setMonth(dt.getMonth() + stepMonths);
       const lastDay = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
       dt.setDate(Math.min(cfg.dayOfMonth, lastDay));
       return formatLocalDate(dt);
     }
-    return addMonthsLocal(currentDate, 1);
+    return addMonthsLocal(currentDate, stepMonths);
   }
-  if (cfg.frequency === 'yearly') return addYearsLocal(currentDate, 1);
+  if (cfg.frequency === 'yearly') {
+    return addYearsLocal(currentDate, Math.max(1, Math.trunc(cfg.interval || 1)));
+  }
+
+  if (cfg.frequency === 'biweekly') {
+    return computeNextWeeklyWithInterval(currentDate, 2, cfg.weekdays);
+  }
 
   if (cfg.frequency === 'weekly') {
-    const validDays = [...new Set(cfg.weekdays || [])]
-      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-      .sort((a, b) => a - b);
-
-    if (validDays.length === 0) {
-      return addDays(currentDate, 7);
-    }
-
-    const baseDow = parseLocalDate(currentDate).getDay();
-    for (let offset = 1; offset <= 7; offset += 1) {
-      const candidateDow = (baseDow + offset) % 7;
-      if (validDays.includes(candidateDow)) {
-        return addDays(currentDate, offset);
-      }
-    }
-    return addDays(currentDate, 7);
+    return computeNextWeeklyWithInterval(currentDate, Math.max(1, Math.trunc(cfg.interval || 1)), cfg.weekdays);
   }
 
   if (cfg.frequency === 'custom') {
     const interval = Math.max(1, Math.trunc(cfg.interval || 1));
-    const stepDays = cfg.unit === 'weeks' ? interval * 7 : interval;
-    return addDays(currentDate, stepDays);
+    const unit = cfg.unit || 'days';
+    if (unit === 'weeks') {
+      return computeNextWeeklyWithInterval(currentDate, interval, cfg.weekdays);
+    }
+    if (unit === 'months') {
+      if (cfg.dayOfMonth && cfg.dayOfMonth >= 1 && cfg.dayOfMonth <= 31) {
+        const dt = parseLocalDate(currentDate);
+        dt.setDate(1);
+        dt.setMonth(dt.getMonth() + interval);
+        const lastDay = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+        dt.setDate(Math.min(cfg.dayOfMonth, lastDay));
+        return formatLocalDate(dt);
+      }
+      return addMonthsLocal(currentDate, interval);
+    }
+    if (unit === 'years') {
+      return addYearsLocal(currentDate, interval);
+    }
+    return addDays(currentDate, interval);
   }
 
   return null;

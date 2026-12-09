@@ -27,7 +27,9 @@ export interface GroqLlmCommandOutput {
     valor?: number | null;
     dataInicio?: string | null;
     horario?: string | null;
-    recorrencia?: 'nenhuma' | 'diaria' | 'semanal' | 'mensal' | 'anual' | null;
+    recorrencia?: 'nenhuma' | 'diaria' | 'semanal' | 'quinzenal' | 'mensal' | 'anual' | 'personalizada' | null;
+    intervalo?: number | null;
+    unidadeRecorrencia?: 'dias' | 'semanas' | 'meses' | 'anos' | null;
     diaDoMes?: number | null;
     diasSemanaRecorrentes?: string[] | null;
     recorrenteContinuo?: boolean | null;

@@ -82,6 +82,7 @@ const VALID_RECURRENCES = new Set<RecurrenceRule>([
   'Diária',
   'Dias úteis',
   'Semanal',
+  'Quinzenal',
   'Mensal',
   'Anual',
   'Personalizada',

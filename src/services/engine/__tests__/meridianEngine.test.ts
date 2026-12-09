@@ -7,6 +7,7 @@ import {
   DEFAULT_USER_PREFERENCES,
 } from '../../../database/db';
 import { mergeMeridianPayloads } from '../../cloudSync';
+import { computeNextRecurrenceDate, formatRecurrenceSummary } from '../../../utils/dates';
 import { extractJson, pickBestGroqTextModel } from '../groqLlmService';
 import { runMeridianGroqEngine, type MeridianEngineAdapter } from '../intentRouter';
 import { resolveListName } from '../listResolver';
@@ -267,5 +268,36 @@ describe('Plano B: Motor Groq + Fuse.js (Fail-Fast) — A Meridian', () => {
     expect(tombstonedClones).toHaveLength(1);
     expect(reminders.filter((r) => !r.deletedAt)).toHaveLength(1);
     expect(reminders.filter((r) => Boolean(r.deletedAt))).toHaveLength(1);
+  });
+
+  it('9. Recorrência quinzenal (um sábado sim, outro não) e personalizada (dias, semanas, meses, anos)', () => {
+    // Limpeza geral: Sábado 19/12/2026 -> pula 26/12 -> cai em Sábado 02/01/2027 -> Sábado 16/01/2027
+    const biweeklyCfg = { frequency: 'biweekly' as const, interval: 2, weekdays: [6] };
+    expect(formatRecurrenceSummary('Quinzenal', biweeklyCfg)).toBe('A cada 2 semanas (Sáb)');
+    const next1 = computeNextRecurrenceDate('2026-12-19', 'Quinzenal', biweeklyCfg);
+    expect(next1).toBe('2027-01-02');
+    const next2 = computeNextRecurrenceDate(next1!, 'Quinzenal', biweeklyCfg);
+    expect(next2).toBe('2027-01-16');
+
+    // Personalizada: a cada 3 semanas (Sáb)
+    const every3Weeks = { frequency: 'custom' as const, interval: 3, unit: 'weeks' as const, weekdays: [6] };
+    expect(computeNextRecurrenceDate('2026-12-19', 'Personalizada', every3Weeks)).toBe('2027-01-09');
+
+    // Personalizada: a cada 2 meses e a cada 2 anos
+    expect(
+      computeNextRecurrenceDate('2026-12-19', 'Personalizada', {
+        frequency: 'custom',
+        interval: 2,
+        unit: 'months',
+        dayOfMonth: 19,
+      })
+    ).toBe('2027-02-19');
+    expect(
+      computeNextRecurrenceDate('2026-12-19', 'Personalizada', {
+        frequency: 'custom',
+        interval: 2,
+        unit: 'years',
+      })
+    ).toBe('2028-12-19');
   });
 });
