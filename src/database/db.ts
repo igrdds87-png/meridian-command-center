@@ -327,7 +327,7 @@ export async function ensureInitialStores(): Promise<void> {
     await db.put('financeStore', { key: 'state', value: DEFAULT_FINANCE_DATA });
   }
 
-  const TRIP_V2_FLAG = 'meridian_trip_jp_v2_consolidated_applied';
+  const TRIP_V2_FLAG = 'meridian_trip_jp_v3_seixas_litoralsul_applied';
   const existingTrips = await db.getAll('viagens');
   if (existingTrips.length === 0) {
     await db.put('viagens', { ...DEFAULT_INITIAL_TRIP, updatedAt: Date.now() });

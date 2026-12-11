@@ -8,30 +8,50 @@ export const DEFAULT_INITIAL_TRIP: Trip = {
     '• Destino: João Pessoa - PB (chegada via Recife em 06/01/2027)\n' +
     '• Hospedagem Base: Apartamento em Tambauzinho (Rua Manoel Paulino Júnior)\n' +
     '• Viajantes: Igor e Júlia\n' +
-    '• Picãozinho (Barco Wi-Fi): R$ 69/pessoa — levar mochila com toalha, sacola para roupa molhada e muda de roupa seca\n' +
-    '• Museu de História da Paraíba (Dia 3): visita mediada gratuita às 11h00 — levar documento (sem agendamento prévio para casal)',
-  updatedAt: 1796850000000,
+    '• Passeio de barco Praia do Seixas (Dia 2): chegada às 08h30 — JÁ PAGO (levar toalha, sacola para roupa molhada e muda seca)\n' +
+    '• Museu de História da Paraíba (Dia 3): visita mediada gratuita às 11h00 — levar documento\n' +
+    '• Passeio Litoral Sul (Dia 6 — Segunda, 11/01): van busca no apartamento entre 08h00 e 09h00 (acordar às 07h00)',
+  updatedAt: 1796950000000,
   days: [
     {
       id: 'day-1',
       dayNumber: 1,
       title: 'Dia 1 — Quarta-feira, 06/01/2027',
       date: '2027-01-06',
-      subtitle: 'Chegada & Orla de Tambaú',
+      subtitle: 'Chegada, Shopping & Orla de Tambaú',
       activities: [
         {
           id: 'd1-a1',
-          timeRange: 'Manhã / Tarde',
-          title: 'Deslocamento Recife (TIP) → João Pessoa, Check-in & Supermercado',
-          address: 'Rua Manoel Paulino Júnior - Tambauzinho, João Pessoa - PB',
-          estimatedCost: 'Passagem + compras iniciais',
-          notes:
-            'Deslocamento de Recife (TIP) para João Pessoa, check-in no apartamento em Tambauzinho (Rua Manoel Paulino Júnior) e compras iniciais no supermercado.',
+          timeRange: 'Manhã',
+          title: 'Deslocamento Recife (TIP) → Rodoviária de João Pessoa',
+          address: 'Terminal Rodoviário de João Pessoa, João Pessoa - PB',
+          estimatedCost: 'Passagem',
+          notes: 'Saída de Recife (TIP) de ônibus rumo a João Pessoa.',
           completed: false,
           order: 0,
         },
         {
           id: 'd1-a2',
+          timeRange: 'Almoço (até 14h00)',
+          title: 'Almoço no shopping após a rodoviária',
+          address: 'Manaíra Shopping - Av. Gov. Flávio Ribeiro Coutinho, 805, João Pessoa - PB',
+          estimatedCost: 'Almoço no shopping',
+          notes: 'Almoço no shopping depois da rodoviária para aguardar o horário do check-in às 14h00.',
+          completed: false,
+          order: 1,
+        },
+        {
+          id: 'd1-a3',
+          timeRange: '14h00',
+          title: 'Check-in no apartamento em Tambauzinho & Supermercado',
+          address: 'Rua Manoel Paulino Júnior - Tambauzinho, João Pessoa - PB',
+          estimatedCost: 'Compras iniciais',
+          notes: 'Check-in às 14h00 no apartamento em Tambauzinho (Rua Manoel Paulino Júnior) e compras iniciais no supermercado.',
+          completed: false,
+          order: 2,
+        },
+        {
+          id: 'd1-a4',
           timeRange: 'Fim de tarde / Noite',
           title: 'Feirinha de Artesanato de Tambaú → Letreiro João Pessoa → Pizza Mestre',
           address: 'Rua Maria Loureiro Franca, 45 - Cabo Branco, João Pessoa - PB',
@@ -39,7 +59,7 @@ export const DEFAULT_INITIAL_TRIP: Trip = {
           notes:
             'Caminhada pela Feirinha de Artesanato de Tambaú, parada para fotos no Letreiro João Pessoa e jantar na Pizza Mestre.',
           completed: false,
-          order: 1,
+          order: 3,
         },
       ],
     },
@@ -48,15 +68,15 @@ export const DEFAULT_INITIAL_TRIP: Trip = {
       dayNumber: 2,
       title: 'Dia 2 — Quinta-feira, 07/01/2027',
       date: '2027-01-07',
-      subtitle: 'Piscinas Naturais & Rua Gastronômica',
+      subtitle: 'Praia do Seixas & Rua Gastronômica',
       activities: [
         {
           id: 'd2-a1',
-          timeRange: 'Manhã',
-          title: 'Passeio de barco às Piscinas Naturais de Picãozinho',
-          address: 'Praia de Tambaú, Av. Almirante Tamandaré - Tambaú, João Pessoa - PB',
-          estimatedCost: 'R$ 69/pessoa (Barco Wi-Fi)',
-          notes: 'Passeio de barco até as Piscinas Naturais de Picãozinho (Barco Wi-Fi — R$ 69/pessoa).',
+          timeRange: 'Chegada às 08h30',
+          title: 'Passeio de barco — Piscinas Naturais da Praia do Seixas',
+          address: 'Praia do Seixas, João Pessoa - PB',
+          estimatedCost: 'Já pago',
+          notes: 'Passeio de barco na Praia do Seixas com chegada às 08h30. Passeio já está pago.',
           completed: false,
           order: 0,
         },
@@ -276,15 +296,16 @@ export const DEFAULT_INITIAL_TRIP: Trip = {
       dayNumber: 6,
       title: 'Dia 6 — Segunda-feira, 11/01/2027',
       date: '2027-01-11',
-      subtitle: 'A definir / Em planejamento',
+      subtitle: 'Passeio Litoral Sul (Van no apartamento)',
       activities: [
         {
           id: 'd6-a1',
-          timeRange: 'Dia inteiro',
-          title: 'Em aberto — Litoral Sul / Conde + Quadriciclo ou Ilha de Areia Vermelha',
-          address: 'Litoral Sul (Conde) ou Cabedelo, PB',
-          estimatedCost: 'A definir',
-          notes: 'Em planejamento (previsão: Litoral Sul / Conde + Quadriciclo ou Ilha de Areia Vermelha).',
+          timeRange: '08h00 – 09h00 (acordar às 07h00)',
+          title: 'Passeio Litoral Sul — Embarque de van no apartamento',
+          address: 'Rua Manoel Paulino Júnior - Tambauzinho, João Pessoa - PB',
+          estimatedCost: 'Passeio Litoral Sul',
+          notes:
+            'A van passa para buscar no apartamento em Tambauzinho entre 08h00 e 09h00 para o passeio do Litoral Sul. Acordar pelo menos às 07h00.',
           completed: false,
           order: 0,
         },
