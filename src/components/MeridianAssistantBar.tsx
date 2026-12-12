@@ -260,6 +260,7 @@ export function MeridianAssistantBar() {
         phrase => { void onPhrase(phrase); },
         partial => { if (active() && !busy) { setPartialText(partial); if (partial) lastSpeech = Date.now(); } },
         error => { if (active()) { stopListening(); setErrorText(error); } },
+        message => { if (active()) setListenStatus(message); },
       );
       if (!active()) { await recognizer.stop(); return; }
       recognitionRef.current = recognizer;
@@ -544,6 +545,7 @@ export function MeridianAssistantBar() {
         {errorText && (
           <div className="meridian-ai-error">
             <span>{errorText}</span>
+            <button type="button" className="btn btn-secondary" onClick={() => void startListening()}>Tentar novamente</button>
           </div>
         )}
 

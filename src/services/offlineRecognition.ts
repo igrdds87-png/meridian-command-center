@@ -1,6 +1,6 @@
-import { createModel, type KaldiRecognizer, type Model } from 'vosk-browser';
+import { Model, type KaldiRecognizer } from 'vosk-browser';
 
-const MODEL_URL = `${import.meta.env.BASE_URL}models/vosk-model-small-pt-0.3.tar.gz`;
+const MODEL_URL = new URL(`${import.meta.env.BASE_URL}models/vosk-model-small-pt-0.3.tar.gz`, document.baseURI).href;
 const CACHE = 'meridian-voice-model-v1';
 const EXPECTED_BYTES = 32358832;
 const EXPECTED_SHA256 = 'd7c0e5abc0a0f7457d511fd4e12bc8e9be1fc1e21893beb77189c28e5adcca4e';
@@ -18,7 +18,8 @@ async function verifiedBlob(response: Response): Promise<Blob> {
 export async function hasOfflineModel(): Promise<boolean> {
   if (!('caches' in window)) return false;
   const response = await (await caches.open(CACHE)).match(MODEL_URL);
-  return !!response && Number(response.headers.get('content-length')) === EXPECTED_BYTES;
+  if (!response) return false;
+  try { await verifiedBlob(response); return true; } catch { return false; }
 }
 
 export async function downloadOfflineModel(onProgress: (message: string) => void): Promise<void> {
@@ -43,10 +44,12 @@ export async function startOfflineRecognition(
   onResult: (phrase: string) => void,
   onPartial: (phrase: string) => void,
   onError: (message: string) => void,
+  onProgress: (message: string) => void = () => {},
 ): Promise<OfflineRecognizer> {
   const cached = await (await caches.open(CACHE)).match(MODEL_URL);
   if (!cached) throw new Error('Baixe o modelo de português antes de ligar a escuta.');
-  const blob = await cached.blob();
+  onProgress('Validando modelo português…');
+  const blob = await verifiedBlob(cached);
   if (blob.size !== EXPECTED_BYTES) throw new Error('Modelo offline incompleto. Baixe novamente.');
   const objectUrl = URL.createObjectURL(blob);
   let model: Model | undefined;
@@ -57,14 +60,32 @@ export async function startOfflineRecognition(
   let recognizer: KaldiRecognizer | undefined;
   let paused = false;
   try {
-    model = await createModel(objectUrl);
+    onProgress('Iniciando Worker, WebAssembly e modelo local…');
+    model = new Model(objectUrl, -1);
+    const loadingModel = model;
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error('Tempo limite de 90 segundos ao inicializar Worker/WASM/modelo. Tente novamente.')), 90_000);
+      const fail = (message: string) => { clearTimeout(timer); reject(new Error(message)); };
+      loadingModel.on('load', message => {
+        if (message.event !== 'load') return;
+        clearTimeout(timer);
+        if (message.result) resolve(); else reject(new Error('Vosk não conseguiu carregar o modelo local.'));
+      });
+      loadingModel.on('error', message => { if (message.event === 'error') fail(message.error); });
+      // Vosk 0.0.8 does not forward native Worker failures through createModel.
+      const worker = (loadingModel as unknown as { worker: Worker }).worker;
+      worker.addEventListener('error', event => fail(`Worker/WASM: ${event.message || 'falha ao executar reconhecimento local'}`));
+      worker.addEventListener('messageerror', () => fail('Falha na comunicação com o Worker Vosk.'));
+    });
     model.on('error', message => { if (message.event === 'error') onError(message.error); });
+    onProgress('Aguardando autorização do microfone…');
     stream = await navigator.mediaDevices.getUserMedia({ audio: {
       echoCancellation: true, noiseSuppression: true, channelCount: 1,
     } });
     context = new AudioContext();
     await context.resume();
     recognizer = new model.KaldiRecognizer(context.sampleRate);
+    onProgress('Microfone conectado; aguardando “Meridian”…');
     recognizer.on('result', message => { if (message.event === 'result' && !paused) onResult(message.result.text); });
     recognizer.on('partialresult', message => { if (message.event === 'partialresult' && !paused) onPartial(message.result.partial); });
     recognizer.on('error', message => { if (message.event === 'error') onError(message.error); });
