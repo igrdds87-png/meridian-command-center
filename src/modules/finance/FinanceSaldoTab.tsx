@@ -62,7 +62,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
         : quickMode === 'in'
           ? Number((saldoEmConta + val).toFixed(2))
           : Number((saldoEmConta - val).toFixed(2));
-    await onCommit({ ...finance, saldoEmConta: nextSaldo }, 'Saldo em conta atualizado.');
+    await onCommit({ ...finance, saldoEmConta: nextSaldo }, 'Saldo atualizado.');
     setEditingBalance(false);
   };
 
@@ -126,7 +126,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
 
     await onCommit(
       { ...finance, receivables: nextList },
-      editingItem ? 'Registro atualizado.' : 'Valor a receber adicionado.'
+      editingItem ? 'Registro atualizado.' : 'Valor a receber salvo.'
     );
     setModalOpen(false);
   };
@@ -135,7 +135,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
     const prev = structuredClone(finance);
     const nextList = receivables.filter((r) => r.id !== item.id);
     await onCommit({ ...finance, receivables: nextList });
-    setUndoBanner({ message: `Removido "${item.nome}" de A Receber.`, prevFinance: prev });
+    setUndoBanner({ message: `Removido "${item.nome}".`, prevFinance: prev });
   };
 
   const applyPayment = async (item: FinanceReceivable, amount: number) => {
@@ -166,8 +166,8 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
     setUndoBanner({
       message:
         remaining <= 0
-          ? `Recebido ${formatCurrency(effective)} de ${item.nome} e somado Em Conta.`
-          : `Abatido ${formatCurrency(effective)} de ${item.nome} (restam ${formatCurrency(remaining)}).`,
+          ? `Quitado ${formatCurrency(effective)} de ${item.nome} (+Em conta).`
+          : `Abatido ${formatCurrency(effective)} de ${item.nome} (faltam ${formatCurrency(remaining)}).`,
       prevFinance: prev,
     });
   };
@@ -180,8 +180,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Banner discreto com Desfazer */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {undoBanner && (
         <div
           className="card"
@@ -194,12 +193,12 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
             flexWrap: 'wrap',
           }}
         >
-          <span style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>{undoBanner.message}</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-primary)' }}>{undoBanner.message}</span>
           <div style={{ display: 'inline-flex', gap: 6 }}>
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ minHeight: 30, padding: '0 10px', fontSize: '0.76rem' }}
+              style={{ minHeight: 28, padding: '0 10px', fontSize: '0.74rem' }}
               onClick={() => void handleUndo()}
             >
               <RotateCcw size={12} />
@@ -208,7 +207,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
             <button
               type="button"
               className="icon-btn"
-              style={{ width: 28, height: 28 }}
+              style={{ width: 26, height: 26 }}
               onClick={() => setUndoBanner(null)}
               aria-label="Fechar aviso"
             >
@@ -218,80 +217,55 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
         </div>
       )}
 
-      {/* Cabeçalho KPI: Em Conta + A Receber = Total Projetado */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-          gap: 14,
-        }}
-      >
-        <section className="card fin-panel">
-          <span className="fin-eyebrow">Em Conta</span>
-          <div className="fin-hero-balance fin-num" style={{ fontSize: '1.65rem', marginTop: 6 }}>
-            {formatCurrency(saldoEmConta)}
-          </div>
-        </section>
-        <section className="card fin-panel">
-          <span className="fin-eyebrow">A Receber (Pendentes)</span>
-          <div className="fin-hero-balance fin-num" style={{ fontSize: '1.65rem', marginTop: 6 }}>
-            {formatCurrency(totalAReceber)}
-          </div>
-        </section>
-        <section className="card fin-panel">
-          <span className="fin-eyebrow">Total Projetado</span>
-          <div className="fin-hero-balance fin-num" style={{ fontSize: '1.65rem', marginTop: 6 }}>
-            {formatCurrency(totalProjetado)}
-          </div>
-        </section>
-      </div>
-
-      {/* Card Em Conta com edição inline e ajuste rápido */}
-      <section className="card fin-panel">
+      {/* Painel único minimalista: Em Conta + A Receber + Total Projetado */}
+      <section className="card fin-panel" style={{ padding: '20px 22px' }}>
         <div
           style={{
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'flex-start',
             justifyContent: 'space-between',
-            gap: 10,
+            gap: 12,
             flexWrap: 'wrap',
           }}
         >
           <div>
-            <span className="fin-eyebrow">Saldo disponível hoje</span>
-            <div className="fin-num" style={{ fontSize: '1.35rem', fontWeight: 600, marginTop: 4 }}>
+            <span className="fin-eyebrow">Em conta</span>
+            <div
+              className="fin-hero-balance fin-num"
+              style={{ fontSize: '2rem', marginTop: 4, lineHeight: 1.1 }}
+            >
               {formatCurrency(saldoEmConta)}
             </div>
           </div>
 
           {!editingBalance && (
-            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', gap: 4 }}>
               <button
                 type="button"
-                className="btn btn-secondary"
-                style={{ minHeight: 34, padding: '0 10px', fontSize: '0.78rem' }}
+                className="icon-btn"
                 onClick={() => openBalanceEditor('in')}
+                title="Somar entrada"
+                aria-label="Somar entrada"
               >
-                <Plus size={13} />
-                <span>Entrada</span>
+                <Plus size={15} />
               </button>
               <button
                 type="button"
-                className="btn btn-secondary"
-                style={{ minHeight: 34, padding: '0 10px', fontSize: '0.78rem' }}
+                className="icon-btn"
                 onClick={() => openBalanceEditor('out')}
+                title="Subtrair saída"
+                aria-label="Subtrair saída"
               >
-                <Minus size={13} />
-                <span>Saída</span>
+                <Minus size={15} />
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
-                style={{ minHeight: 34, padding: '0 12px', fontSize: '0.78rem' }}
+                className="icon-btn"
                 onClick={() => openBalanceEditor('set')}
+                title="Editar saldo em conta"
+                aria-label="Editar saldo em conta"
               >
-                <Pencil size={13} />
-                <span>Editar</span>
+                <Pencil size={14} />
               </button>
             </div>
           )}
@@ -315,45 +289,79 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                 quickMode === 'set'
                   ? 'Novo saldo (ex: 850,00)'
                   : quickMode === 'in'
-                    ? 'Valor a somar (ex: 150,00)'
-                    : 'Valor a subtrair (ex: 50,00)'
+                    ? 'Entrada (+)'
+                    : 'Saída (−)'
               }
             />
             <button type="button" className="btn btn-primary" onClick={() => void commitBalance()}>
               <Check size={14} />
-              <span>Confirmar</span>
+              <span>Salvar</span>
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => setEditingBalance(false)}>
               Cancelar
             </button>
           </div>
         )}
+
+        <div
+          style={{
+            marginTop: 16,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            gap: 16,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block' }}>
+              A receber
+            </span>
+            <span className="fin-num" style={{ fontSize: '0.96rem', fontWeight: 600 }}>
+              {formatCurrency(totalAReceber)}
+            </span>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block' }}>
+              Total projetado
+            </span>
+            <span
+              className="fin-num"
+              style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--accent-bronze-active)' }}
+            >
+              {formatCurrency(totalProjetado)}
+            </span>
+          </div>
+        </div>
       </section>
 
       {/* Seção A Receber */}
       <section className="card" style={{ overflow: 'hidden' }}>
         <div className="fin-list-header">
           <div>
-            <span className="fin-eyebrow">A Receber</span>
-            <span style={{ marginLeft: 8, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              {pendingReceivables.length} pendente(s)
-            </span>
+            <span className="fin-eyebrow">A receber</span>
+            {pendingReceivables.length > 0 && (
+              <span style={{ marginLeft: 8, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                {pendingReceivables.length}
+              </span>
+            )}
           </div>
           <button
             type="button"
-            className="btn btn-primary"
-            style={{ minHeight: 34, padding: '0 12px', fontSize: '0.78rem' }}
+            className="btn btn-secondary"
+            style={{ minHeight: 30, padding: '0 10px', fontSize: '0.76rem' }}
             onClick={openNewReceivable}
           >
-            <Plus size={14} />
+            <Plus size={13} />
             <span>Adicionar</span>
           </button>
         </div>
 
         {pendingReceivables.length === 0 && receivedReceivables.length === 0 ? (
-          <div className="fin-empty-state">
-            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-              Nenhum valor a receber registrado.
+          <div className="fin-empty-state" style={{ padding: '26px 18px' }}>
+            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Nenhum valor a receber.
             </p>
           </div>
         ) : (
@@ -363,12 +371,9 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                 <div className="fin-item-main">
                   <div className="fin-item-title">{item.nome}</div>
                   <div className="fin-item-meta">
-                    Restante: {formatCurrency(item.valorRestante)}
-                    {item.valorTotal !== item.valorRestante
-                      ? ` de ${formatCurrency(item.valorTotal)}`
-                      : ''}
+                    Falta {formatCurrency(item.valorRestante)}
+                    {item.valorTotal !== item.valorRestante ? ` de ${formatCurrency(item.valorTotal)}` : ''}
                     {item.observacao ? ` · ${item.observacao}` : ''}
-                    {item.data ? ` · ${item.data}` : ''}
                   </div>
                 </div>
 
@@ -379,7 +384,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                       inputMode="decimal"
                       autoFocus
                       className="input fin-num"
-                      style={{ width: 100, minHeight: 32, padding: '4px 8px' }}
+                      style={{ width: 92, minHeight: 30, padding: '3px 8px', fontSize: '0.8rem' }}
                       value={abateDraft}
                       onChange={(e) => setAbateDraft(e.target.value)}
                       onKeyDown={(e) => {
@@ -391,7 +396,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                     <button
                       type="button"
                       className="btn btn-primary"
-                      style={{ minHeight: 32, padding: '0 10px', fontSize: '0.74rem' }}
+                      style={{ minHeight: 30, padding: '0 9px', fontSize: '0.72rem' }}
                       onClick={() => void applyPayment(item, parseCurrencyInput(abateDraft))}
                     >
                       OK
@@ -399,7 +404,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                     <button
                       type="button"
                       className="icon-btn"
-                      style={{ width: 28, height: 28 }}
+                      style={{ width: 26, height: 26 }}
                       onClick={() => setAbatingId(null)}
                       aria-label="Cancelar"
                     >
@@ -411,7 +416,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      style={{ minHeight: 30, padding: '0 9px', fontSize: '0.73rem' }}
+                      style={{ minHeight: 28, padding: '0 8px', fontSize: '0.72rem' }}
                       onClick={() => {
                         setAbatingId(item.id);
                         setAbateDraft('');
@@ -422,7 +427,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                     <button
                       type="button"
                       className="btn btn-primary"
-                      style={{ minHeight: 30, padding: '0 9px', fontSize: '0.73rem' }}
+                      style={{ minHeight: 28, padding: '0 8px', fontSize: '0.72rem' }}
                       onClick={() => void applyPayment(item, item.valorRestante)}
                     >
                       Recebido
@@ -430,20 +435,20 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
                     <button
                       type="button"
                       className="icon-btn"
-                      style={{ width: 28, height: 28 }}
+                      style={{ width: 26, height: 26 }}
                       onClick={() => openEditReceivable(item)}
                       aria-label={`Editar ${item.nome}`}
                     >
-                      <Pencil size={13} />
+                      <Pencil size={12} />
                     </button>
                     <button
                       type="button"
                       className="icon-btn"
-                      style={{ width: 28, height: 28 }}
+                      style={{ width: 26, height: 26 }}
                       onClick={() => void handleDeleteReceivable(item)}
                       aria-label={`Excluir ${item.nome}`}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={12} />
                     </button>
                   </div>
                 )}
@@ -451,22 +456,22 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
             ))}
 
             {receivedReceivables.map((item) => (
-              <div key={item.id} className="fin-item" style={{ opacity: 0.62 }}>
+              <div key={item.id} className="fin-item" style={{ opacity: 0.56 }}>
                 <div className="fin-item-main">
                   <div className="fin-item-title paid strike">{item.nome}</div>
                   <div className="fin-item-meta">
-                    Recebido · {formatCurrency(item.valorTotal)}
+                    Quitado · {formatCurrency(item.valorTotal)}
                     {item.observacao ? ` · ${item.observacao}` : ''}
                   </div>
                 </div>
                 <button
                   type="button"
                   className="icon-btn"
-                  style={{ width: 28, height: 28 }}
+                  style={{ width: 26, height: 26 }}
                   onClick={() => void handleDeleteReceivable(item)}
                   aria-label={`Excluir ${item.nome}`}
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={12} />
                 </button>
               </div>
             ))}
@@ -520,7 +525,7 @@ export function FinanceSaldoTab({ finance, onCommit }: FinanceSaldoTabProps) {
               className="input"
               value={formObs}
               onChange={(e) => setFormObs(e.target.value)}
-              placeholder="Ex.: Empréstimo, racha do jantar..."
+              placeholder="Ex.: Empréstimo"
             />
           </label>
           <div className="form-actions" style={{ justifyContent: 'flex-end' }}>

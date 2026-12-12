@@ -419,7 +419,9 @@ export function hasMeaningfulData(payload: MeridianBackupPayload | null | undefi
     (fin.expenses.length > 0 ||
       fin.incomeConfig.defaults.salario > 0 ||
       fin.incomeConfig.defaults.extra > 0 ||
-      Object.keys(fin.statuses).length > 0);
+      Object.keys(fin.statuses).length > 0 ||
+      (Number(fin.saldoEmConta) || 0) !== 0 ||
+      (fin.receivables?.length || 0) > 0);
   return (
     hasFinance ||
     payload.data.reminders.length > 0 ||
@@ -524,6 +526,14 @@ export function mergeMeridianPayloads(
       ...older.data.finance.statuses,
       ...newer.data.finance.statuses,
     },
+    saldoEmConta:
+      newer.data.finance.saldoEmConta !== undefined
+        ? newer.data.finance.saldoEmConta
+        : older.data.finance.saldoEmConta || 0,
+    receivables: mergeById(
+      older.data.finance.receivables || [],
+      newer.data.finance.receivables || []
+    ),
   };
 
   // Mescla inteligente do PDF do Calendário Acadêmico (PC ↔ Celular)

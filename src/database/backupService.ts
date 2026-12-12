@@ -438,16 +438,36 @@ export function sanitizeFinanceData(raw: unknown): FinanceData {
       expenses: [],
       incomeConfig: { defaults: { ...DEFAULT_FINANCE_DATA.incomeConfig.defaults }, overrides: {} },
       statuses: {},
+      saldoEmConta: 0,
+      receivables: [],
     };
   }
   const f = raw as Record<string, unknown>;
   const expenses = Array.isArray(f.expenses)
     ? f.expenses.map(sanitizeFinanceExpense).filter((x): x is FinanceExpense => x !== null)
     : [];
+  const receivables = Array.isArray(f.receivables)
+    ? f.receivables
+        .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+        .map((r) => ({
+          id: asCleanStr(r.id, 120) || `rec_${Date.now()}`,
+          nome: asCleanStr(r.nome, 120) || 'Pessoa',
+          valorTotal: Math.max(0, Number(r.valorTotal) || 0),
+          valorRestante: Math.max(0, Number(r.valorRestante) || 0),
+          observacao: asCleanStr(r.observacao, 300),
+          data: isValidDateStr(r.data) ? r.data : getTodayStr(),
+          status: (r.status === 'recebido' ? 'recebido' : 'pendente') as 'pendente' | 'recebido',
+          updatedAt: Number(r.updatedAt) || Date.now(),
+        }))
+    : [];
   return {
     expenses,
     incomeConfig: sanitizeFinanceIncomeConfig(f.incomeConfig),
     statuses: sanitizeFinanceStatuses(f.statuses),
+    saldoEmConta: Number.isFinite(Number(f.saldoEmConta))
+      ? Number(Number(f.saldoEmConta).toFixed(2))
+      : 0,
+    receivables,
   };
 }
 
@@ -768,6 +788,17 @@ export async function applyImportedBackup(
         ...existingFin.statuses,
         ...incomingFin.statuses,
       },
+      saldoEmConta:
+        incomingFin.saldoEmConta !== undefined ? incomingFin.saldoEmConta : existingFin.saldoEmConta || 0,
+      receivables: (() => {
+        const recMap = new Map<string, NonNullable<FinanceData['receivables']>[number]>();
+        for (const r of existingFin.receivables || []) recMap.set(r.id, r);
+        for (const r of incomingFin.receivables || []) {
+          const prev = recMap.get(r.id);
+          if (!prev || (r.updatedAt || 0) >= (prev.updatedAt || 0)) recMap.set(r.id, r);
+        }
+        return Array.from(recMap.values());
+      })(),
     };
   }
   await tx.objectStore('financeStore').put({ key: 'state', value: nextFinance });
