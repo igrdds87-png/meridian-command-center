@@ -30,6 +30,7 @@ import {
 } from '../services/meridianVoice';
 
 interface SpeechRecognitionEventLike {
+  resultIndex?: number;
   results: {
     [index: number]: {
       [index: number]: { transcript: string };
@@ -224,9 +225,11 @@ export function MeridianAssistantBar() {
         rec.interimResults = false;
         rec.continuous = false;
         recognitionRef.current = rec;
-        let phrase = '';
-        rec.onresult = ({ results }) => {
-          if (results[0]?.isFinal) phrase = results[0][0].transcript.trim();
+        const segments: string[] = [];
+        rec.onresult = ({ results, resultIndex = 0 }) => {
+          for (let i = resultIndex; i < results.length; i++) {
+            if (results[i].isFinal) segments[i] = results[i][0].transcript.trim();
+          }
         };
         rec.onerror = ({ error }) => {
           if (!active() || error === 'no-speech') return;
@@ -237,11 +240,12 @@ export function MeridianAssistantBar() {
         rec.onend = async () => {
           if (!active()) return;
           recognitionRef.current = null;
+          const phrase = segments.filter(Boolean).join(' ');
           const wake = /^mer[ií]dian\b[\s,.!?:-]*/i;
           const called = wake.test(phrase);
           if (phrase && (called || Date.now() < until)) {
             const command = phrase.replace(wake, '').trim();
-            setListenStatus('');
+            setListenStatus('Transcrição: ' + phrase);
             if (!command) {
               const answer = 'Sim, Senhor Igor?';
               setReplyText(answer);
@@ -251,6 +255,8 @@ export function MeridianAssistantBar() {
               }
               until = Date.now() + 15000;
             } else {
+              await new Promise<void>((resolve) => window.setTimeout(resolve, 150));
+              if (!active()) return;
               until = await submitRef.current(command, true) ? Date.now() + 60000 : 0;
             }
           }
