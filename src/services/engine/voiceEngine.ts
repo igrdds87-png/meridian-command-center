@@ -151,6 +151,8 @@ export function createVoiceEngine(repo: Repo = repositories, clock = () => new D
     if (busy) return error('Aguarde a conclusão do comando anterior.');
     busy = true;
     try {
+      if (/^(?:ajuda|comandos|o que voce sabe fazer|o que posso perguntar|quais comandos|como te usar)$/.test(n))
+        return result({ reply: 'Pode falar normalmente: que horas são; resumo de hoje, amanhã ou da semana; próxima tarefa; próximo compromisso; o que falta fazer; lembretes; próximas provas; saldo; contas a vencer; programação da viagem; abrir agenda. Para registrar: me lembre de comprar pão amanhã às nove. Para mudar: conclua, edite ou exclua um lembrete dizendo o título. Se faltar informação, eu pergunto.' });
       const prev = context.take(+now);
       if (!n || n.length > 500) return error('Não entendi o comando.');
       if (cancel.test(n) || (prev && /^nao[, ]/.test(n)))

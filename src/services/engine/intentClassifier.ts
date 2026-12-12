@@ -77,6 +77,17 @@ export const routes = {
 };
 export type Intent = (typeof reads | typeof writes)[number][0] | 'NAVIGATE' | 'UNKNOWN';
 export function classify(n: string): { intent: Intent; confidence: number; route?: string } {
+  n = n.replace(/^(?:por favor[, ]*|voce pode |pode |eu quero que voce |eu quero |quero |preciso que voce )/, '').replace(/\s+por favor$/, '').trim();
+  const conversational: [RegExp, Intent][] = [
+    [/^(?:me atualiza|me atualize|como esta meu dia|o que tem pra hoje|o que tem para hoje|resum[ae] (?:o )?(?:meu )?dia)$/, 'GET_TODAY_SUMMARY'],
+    [/^(?:o que vem depois|qual a proxima coisa|o que faco agora|o que tenho para fazer agora)$/, 'GET_NEXT_TASK'],
+    [/^(?:o que ficou faltando|o que falta fazer|o que falta terminar|o que esta em aberto)$/, 'GET_PENDING_TASKS'],
+    [/^(?:estou livre|to livre|tenho horario livre|tem horario livre)\b/, 'CHECK_AVAILABILITY'],
+    [/^(?:como estao minhas financas|como esta meu dinheiro|quanto dinheiro tenho|quanto tem na conta)$/, 'CONSULTAR_FINANCAS'],
+    [/^(?:o que tenho na faculdade|como esta a faculdade|o que preciso entregar)$/, 'GET_ACADEMIC'],
+  ];
+  const colloquial = conversational.find(([pattern]) => pattern.test(n));
+  if (colloquial) return { intent: colloquial[1], confidence: 0.96 };
   const unknown = { intent: 'UNKNOWN', confidence: 0 } as const;
 
   if (!n || /^(?:nao|nunca|se |talvez|quem sabe)\b/.test(n)) return unknown;

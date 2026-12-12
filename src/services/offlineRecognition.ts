@@ -80,9 +80,10 @@ export async function startOfflineRecognition(
     model.on('error', message => { if (message.event === 'error') onError(message.error); });
     onProgress('Aguardando autorização do microfone…');
     stream = await navigator.mediaDevices.getUserMedia({ audio: {
-      echoCancellation: true, noiseSuppression: true, channelCount: 1,
+      echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+      channelCount: { ideal: 1 }, sampleRate: { ideal: 16000 },
     } });
-    context = new AudioContext();
+    context = new AudioContext({ sampleRate: 16000 });
     await context.resume();
     recognizer = new model.KaldiRecognizer(context.sampleRate);
     onProgress('Microfone conectado; fale seu comando.');
@@ -94,7 +95,18 @@ export async function startOfflineRecognition(
     processor.onaudioprocess = event => {
       if (!paused) recognizer?.acceptWaveform(event.inputBuffer);
     };
-    source.connect(processor);
+    const highpass = context.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 80;
+    const compressor = context.createDynamicsCompressor();
+    compressor.threshold.value = -24;
+    compressor.knee.value = 20;
+    compressor.ratio.value = 3;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.2;
+    source.connect(highpass);
+    highpass.connect(compressor);
+    compressor.connect(processor);
     processor.connect(context.destination);
     return {
       pause() { paused = true; },
