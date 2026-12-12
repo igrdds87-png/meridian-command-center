@@ -1,53 +1,46 @@
-import { runMeridianGroqEngine } from './engine/intentRouter';
-import {
-  getStoredGroqApiKey,
-  sanitizeGroqApiKey,
-  saveStoredGroqApiKey,
-  testGroqApiKey,
-} from './engine/groqLlmService';
-
-export {
-  getStoredGroqApiKey,
-  sanitizeGroqApiKey,
-  saveStoredGroqApiKey,
-  testGroqApiKey,
-};
+import { processVoiceCommand } from './engine/voiceEngine';
 
 export function sanitizeGeminiApiKey(raw: string): string {
   return String(raw || '').replace(/[\s\r\n"']/g, '').trim();
 }
 
+export function sanitizeGroqApiKey(raw: string): string {
+  return String(raw || '').replace(/[\s\r\n"']/g, '').trim();
+}
+
+export function getStoredGroqApiKey(_prefKey?: string): string {
+  return '';
+}
+
+export function saveStoredGroqApiKey(_raw: string): void {
+  // motor 100% local
+}
+
 export interface MeridianAiResult {
   reply: string;
+  understoodText?: string;
   actionSummary?: string;
   undo?: () => Promise<void>;
+  expectFollowUp?: boolean;
+  isError?: boolean;
 }
 
 export async function testGeminiApiKey(
   _rawApiKey: string
 ): Promise<{ ok: boolean; message: string }> {
-  return {
-    ok: true,
-    message: 'Motor de comandos ativo via Groq (use o campo Chave API Groq acima).',
-  };
+  return { ok: true, message: 'Motor de voz 100% local ativo (sem API externa).' };
 }
 
-/**
- * Ponto de entrada principal da Inteligência Meridian.
- * Opera exclusivamente via API gratuita da Groq + Fuse.js (Fail-Fast, sem regex).
- */
+export async function testGroqApiKey(
+  _rawApiKey: string
+): Promise<{ ok: boolean; message: string }> {
+  return { ok: true, message: 'Motor de voz 100% local ativo (sem API externa).' };
+}
+
 export async function askMeridianAssistant(
   userMessage: string,
-  groqApiKey: string,
-  options?: { onProgress?: (status: string) => void }
+  _unusedKey?: string,
+  _options?: { onProgress?: (status: string) => void }
 ): Promise<MeridianAiResult> {
-  const res = await runMeridianGroqEngine(userMessage, {
-    apiKey: groqApiKey,
-    onProgress: options?.onProgress,
-  });
-  return {
-    reply: res.reply,
-    actionSummary: res.actionSummary,
-    undo: res.undo,
-  };
+  return processVoiceCommand(userMessage);
 }

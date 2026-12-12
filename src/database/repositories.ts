@@ -206,6 +206,10 @@ export async function loadAllData(options?: {
     },
     statuses:
       rawFinance?.statuses && typeof rawFinance.statuses === 'object' ? rawFinance.statuses : {},
+    saldoEmConta: Number.isFinite(Number(rawFinance?.saldoEmConta))
+      ? Number(rawFinance?.saldoEmConta)
+      : 0,
+    receivables: Array.isArray(rawFinance?.receivables) ? rawFinance.receivables : [],
   };
 
   return {

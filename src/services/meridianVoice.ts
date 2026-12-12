@@ -1,418 +1,191 @@
-/**
- * Motor de Voz Neural da Meridian via Puter.js (puter.ai.txt2speech — Custo R$ 0,00, sem chave, sem CORS)
- * - Vozes neurais femininas em pt-BR: "Camila" (padrão) e "Vitória" (engine: "neural")
- * - Quebra textos longos em blocos de até 400 caracteres reproduzidos em sequência (aguardando onended)
- * - Fallback discreto em último recurso para window.speechSynthesis fatiado em ≤160 caracteres (aguardando onend)
- */
+export type MeridianVoiceMode = 'voice' | 'sounds';
 
-export type MeridianVoiceMode = 'Camila' | 'Vitória';
+const VOICE_MODE_KEY = 'meridian_voice_output_mode_v2';
+const VOICE_NAME_KEY = 'meridian_voice_selected_name_v2';
 
-export interface MeridianSpeakResult {
-  usedNeural: boolean;
-  fallbackReason?: string;
+const NEURAL_PRIORITY_RE =
+  /(natural|neural|online|francisca|thalita|antonio|luciana|joana|siri|enhanced)/i;
+const ROBOTIC_BLACKLIST_RE = /google\s+portugu[eê]s\s+do\s+brasil/i;
+
+let cachedVoices: SpeechSynthesisVoice[] = [];
+let audioCtx: AudioContext | null = null;
+
+function refreshVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  cachedVoices = window.speechSynthesis.getVoices() || [];
+  return cachedVoices;
 }
 
-export interface MeridianSpeakOptions {
-  overrideMode?: MeridianVoiceMode;
-  onAudioStart?: () => void;
-  onAudioEnd?: () => void;
-  onProgress?: (statusText: string) => void;
-}
-
-interface PuterAiApi {
-  txt2speech: (
-    text: string,
-    options?: { language?: string; voice?: string; engine?: string }
-  ) => Promise<HTMLAudioElement>;
-}
-
-interface WindowWithPuter extends Window {
-  puter?: {
-    ai?: PuterAiApi;
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  refreshVoices();
+  window.speechSynthesis.onvoiceschanged = () => {
+    refreshVoices();
   };
 }
 
-const VOICE_MODE_KEY = 'meridian_cc_puter_voice_v1';
-const PUTER_SDK_URL = 'https://js.puter.com/v2/';
-const MAX_PUTER_CHUNK = 400;
-const MAX_LOCAL_CHUNK = 160;
-
-const EXCLUDED_MALE_PATTERNS = [
-  'antonio',
-  'antônio',
-  'daniel',
-  'humberto',
-  'fabio',
-  'fábio',
-  'nicolau',
-  'julio',
-  'júlio',
-  'thiago',
-  'lucas',
-  'felipe',
-  'ricardo',
-  'male',
-  'masculino',
-];
-
-const PREFERRED_FEMALE_VOICES = [
-  'microsoft francisca',
-  'microsoft thalita',
-  'francisca',
-  'thalita',
-  'google português do brasil',
-  'google portugues do brasil',
-  'vitória',
-  'vitoria',
-  'camila',
-  'raquel',
-];
-
-let activeAudioEl: HTMLAudioElement | null = null;
-let playbackToken = 0;
-let lockedFemaleVoice: SpeechSynthesisVoice | null = null;
-let puterLoadPromise: Promise<PuterAiApi | null> | null = null;
-
 export function getSavedNeuralVoiceMode(): MeridianVoiceMode {
   try {
-    const val = localStorage.getItem(VOICE_MODE_KEY);
-    if (val === 'Camila' || val === 'Vitória') return val;
+    const v = localStorage.getItem(VOICE_MODE_KEY);
+    if (v === 'sounds' || v === 'voice') return v;
   } catch {
-    // ignora
+    // ignore
   }
-  return 'Camila';
+  return 'voice';
 }
 
 export function saveNeuralVoiceMode(mode: MeridianVoiceMode): void {
   try {
     localStorage.setItem(VOICE_MODE_KEY, mode);
   } catch {
-    // ignora
+    // ignore
   }
 }
 
-/**
- * Remove símbolos de Markdown (*, #, crases), links e emojis antes da síntese de voz.
- */
-export function sanitizeTextForSpeech(raw: string): string {
-  return String(raw || '')
-    .replace(/https?:\/\/\S+/gi, '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/[*#_~>`]/g, ' ')
-    .replace(/^\s*[-•–—]\s+/gm, '')
-    .replace(/\p{Extended_Pictographic}/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+export function getSavedVoiceName(): string {
+  try {
+    return localStorage.getItem(VOICE_NAME_KEY) || '';
+  } catch {
+    return '';
+  }
 }
 
-function chunkText(text: string, maxLen: number): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (!clean) return [];
-  if (clean.length <= maxLen) return [clean];
-
-  const chunks: string[] = [];
-  let rem = clean;
-
-  while (rem.length > maxLen) {
-    const slice = rem.slice(0, maxLen);
-    let idx = -1;
-    for (let i = slice.length - 1; i >= Math.min(30, maxLen - 1); i -= 1) {
-      const c = slice[i];
-      if (
-        (c === '.' || c === '!' || c === '?' || c === ';') &&
-        (i === slice.length - 1 || slice[i + 1] === ' ')
-      ) {
-        idx = i + 1;
-        break;
-      }
-    }
-    if (idx === -1) {
-      const sp = slice.lastIndexOf(' ');
-      idx = sp > 20 ? sp : maxLen;
-    }
-    chunks.push(rem.slice(0, idx).trim());
-    rem = rem.slice(idx).trim();
+export function saveVoiceName(name: string): void {
+  try {
+    if (name) localStorage.setItem(VOICE_NAME_KEY, name);
+    else localStorage.removeItem(VOICE_NAME_KEY);
+  } catch {
+    // ignore
   }
-  if (rem) chunks.push(rem);
-  return chunks.filter(Boolean);
 }
 
-/**
- * Garante que o SDK Puter.js esteja carregado em window.puter.ai.txt2speech.
- */
-async function ensurePuterLoaded(): Promise<PuterAiApi | null> {
-  if (typeof window === 'undefined') return null;
-  const win = window as WindowWithPuter;
-  if (win.puter?.ai?.txt2speech) return win.puter.ai;
+export function listPtBrVoices(): SpeechSynthesisVoice[] {
+  const all = refreshVoices();
+  return all.filter((v) => /^pt[-_]?br/i.test(v.lang) || /portugu[eê]s.*brasil/i.test(v.name));
+}
 
-  if (!puterLoadPromise) {
-    puterLoadPromise = new Promise<PuterAiApi | null>((resolve) => {
-      const existing = document.querySelector<HTMLScriptElement>(
-        `script[src="${PUTER_SDK_URL}"]`
-      );
-      const finish = () => resolve((window as WindowWithPuter).puter?.ai || null);
-
-      if (existing) {
-        if ((window as WindowWithPuter).puter?.ai?.txt2speech) {
-          finish();
-          return;
-        }
-        existing.addEventListener('load', finish, { once: true });
-        existing.addEventListener('error', () => resolve(null), { once: true });
-        window.setTimeout(finish, 4000);
-        return;
-      }
-
-      const script = document.createElement('script');
-      script.src = PUTER_SDK_URL;
-      script.async = true;
-      script.onload = finish;
-      script.onerror = () => resolve(null);
-      document.head.appendChild(script);
-      window.setTimeout(finish, 5000);
-    }).then((api) => {
-      if (!api) puterLoadPromise = null;
-      return api;
-    });
+function selectApprovedPtBrVoice(): SpeechSynthesisVoice | null {
+  const ptVoices = listPtBrVoices();
+  const manualName = getSavedVoiceName();
+  if (manualName) {
+    const manual = ptVoices.find((v) => v.name === manualName);
+    if (manual && !ROBOTIC_BLACKLIST_RE.test(manual.name)) return manual;
   }
-
-  return puterLoadPromise;
+  // Filtro estrito: apenas vozes neurais/naturais aprovadas, bloqueando voz robótica padrão
+  const approved = ptVoices.find(
+    (v) => NEURAL_PRIORITY_RE.test(v.name) && !ROBOTIC_BLACKLIST_RE.test(v.name)
+  );
+  return approved || null;
 }
 
 export function unlockMeridianAudio(): void {
-  // Pré-carrega o SDK Puter no primeiro gesto do usuário se necessário
-  void ensurePuterLoaded();
+  if (typeof window === 'undefined') return;
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (Ctx && !audioCtx) audioCtx = new Ctx();
+    if (audioCtx?.state === 'suspended') void audioCtx.resume();
+  } catch {
+    // ignore
+  }
 }
 
-/**
- * Pausa e zera imediatamente qualquer áudio Puter.js ou fila local em reprodução.
- */
-export function stopMeridianVoice(): void {
-  playbackToken += 1;
-  if (activeAudioEl) {
-    try {
-      activeAudioEl.onplaying = null;
-      activeAudioEl.onended = null;
-      activeAudioEl.onerror = null;
-      activeAudioEl.pause();
-      activeAudioEl.currentTime = 0;
-    } catch {
-      // ignora
+export function playVoiceCue(type: 'start' | 'success' | 'error'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    unlockMeridianAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.type = 'sine';
+
+    if (type === 'start') {
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(740, now + 0.09);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    } else if (type === 'success') {
+      osc.frequency.setValueAtTime(587, now);
+      osc.frequency.setValueAtTime(880, now + 0.08);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } else {
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.14);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.16);
     }
-    activeAudioEl = null;
+  } catch {
+    // ignore
   }
+}
+
+export function stopMeridianVoice(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
     } catch {
-      // ignora
+      // ignore
     }
   }
 }
 
-function playPuterAudioElement(
-  audio: HTMLAudioElement,
-  token: number,
-  onStart?: () => void
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (token !== playbackToken) {
-      try {
-        audio.pause();
-        audio.currentTime = 0;
-      } catch {
-        // ignora
-      }
-      resolve(false);
-      return;
-    }
-
-    activeAudioEl = audio;
-    let started = false;
-    const triggerStart = () => {
-      if (!started) {
-        started = true;
-        onStart?.();
-      }
-    };
-
-    const finish = (ok: boolean) => {
-      audio.onplaying = null;
-      audio.onended = null;
-      audio.onerror = null;
-      if (activeAudioEl === audio) activeAudioEl = null;
-      resolve(ok);
-    };
-
-    audio.onplaying = triggerStart;
-    audio.onended = () => {
-      triggerStart();
-      finish(true);
-    };
-    audio.onerror = () => {
-      triggerStart();
-      finish(false);
-    };
-
-    void audio.play().catch(() => {
-      triggerStart();
-      finish(false);
-    });
-  });
-}
-
-async function ensureLockedFemalePtBrVoice(): Promise<SpeechSynthesisVoice | null> {
-  if (lockedFemaleVoice) return lockedFemaleVoice;
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-
-  const pick = () => {
-    const all = window.speechSynthesis.getVoices() || [];
-    const females = all.filter((v) => {
-      const lang = (v.lang || '').toLowerCase().replace('_', '-');
-      const isPt = lang === 'pt-br' || lang.startsWith('pt-br-') || lang === 'pt';
-      if (!isPt) return false;
-      const lower = v.name.toLowerCase();
-      return !EXCLUDED_MALE_PATTERNS.some((m) => lower.includes(m));
-    });
-    for (const pref of PREFERRED_FEMALE_VOICES) {
-      const hit = females.find((v) => v.name.toLowerCase().includes(pref));
-      if (hit) {
-        lockedFemaleVoice = hit;
-        return hit;
-      }
-    }
-    lockedFemaleVoice = females[0] || null;
-    return lockedFemaleVoice;
-  };
-
-  if (window.speechSynthesis.getVoices().length > 0) return pick();
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
-      window.speechSynthesis.removeEventListener('voiceschanged', done);
-      resolve(pick());
-    };
-    window.speechSynthesis.addEventListener('voiceschanged', done);
-    window.setTimeout(done, 500);
-  });
-}
-
-async function speakFallbackQueued160(
-  cleanText: string,
-  token: number,
-  onStart?: () => void
-): Promise<void> {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  const voice = await ensureLockedFemalePtBrVoice();
-  if (token !== playbackToken) return;
-
-  const chunks = chunkText(cleanText, MAX_LOCAL_CHUNK);
-  let started = false;
-
-  for (const chunk of chunks) {
-    if (token !== playbackToken) break;
-    await new Promise<void>((resolve) => {
-      if (token !== playbackToken) {
-        resolve();
-        return;
-      }
-      const utter = new SpeechSynthesisUtterance(chunk);
-      utter.lang = 'pt-BR';
-      utter.rate = 1.03;
-      utter.pitch = 1.02;
-      if (voice) utter.voice = voice;
-
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
-      utter.onstart = () => {
-        if (!started) {
-          started = true;
-          onStart?.();
-        }
-      };
-      utter.onend = done;
-      utter.onerror = done;
-      window.speechSynthesis.speak(utter);
-    });
-  }
-}
-
-/**
- * Reproduz a voz neural da Meridian via Puter.js (Camila ou Vitória, blocos ≤400 chars em sequência),
- * com fallback discreto para speechSynthesis (blocos ≤160 chars) caso offline.
- */
 export async function speakMeridianNeural(
-  rawText: string,
+  text: string,
   _unusedKey?: string,
-  overrideOrOptions?: MeridianVoiceMode | MeridianSpeakOptions
-): Promise<MeridianSpeakResult> {
-  const opts: MeridianSpeakOptions =
-    typeof overrideOrOptions === 'string'
-      ? { overrideMode: overrideOrOptions }
-      : overrideOrOptions || {};
-
-  const finish = (res: MeridianSpeakResult): MeridianSpeakResult => {
-    opts.onProgress?.('');
-    opts.onAudioEnd?.();
-    return res;
-  };
-
-  const clean = sanitizeTextForSpeech(rawText);
-  if (!clean) return finish({ usedNeural: false });
+  options?: {
+    overrideMode?: MeridianVoiceMode;
+    isError?: boolean;
+    onProgress?: (msg: string) => void;
+    onAudioStart?: () => void;
+    onAudioEnd?: () => void;
+  }
+): Promise<{ usedFallback: boolean; fallbackReason?: string }> {
+  const mode = options?.overrideMode || getSavedNeuralVoiceMode();
+  const clean = String(text || '')
+    .replace(/\*\*/g, '')
+    .replace(/[#`]/g, '')
+    .trim();
 
   stopMeridianVoice();
-  const token = playbackToken;
-  const voice: MeridianVoiceMode = opts.overrideMode ?? getSavedNeuralVoiceMode();
 
-  try {
-    const puterAi = await ensurePuterLoaded();
-    if (token !== playbackToken) return finish({ usedNeural: false });
-
-    if (puterAi?.txt2speech) {
-      const blocks = chunkText(clean, MAX_PUTER_CHUNK);
-      let firstStarted = false;
-
-      for (const block of blocks) {
-        if (token !== playbackToken) return finish({ usedNeural: false });
-        const audio = await puterAi.txt2speech(block, {
-          language: 'pt-BR',
-          voice,
-          engine: 'neural',
-        });
-        if (token !== playbackToken) {
-          try {
-            audio.pause();
-          } catch {
-            // ignora
-          }
-          return finish({ usedNeural: false });
-        }
-        const ok = await playPuterAudioElement(audio, token, () => {
-          if (!firstStarted) {
-            firstStarted = true;
-            opts.onAudioStart?.();
-          }
-        });
-        if (!ok) throw new Error('Falha ao reproduzir áudio Puter.js');
-      }
-
-      return finish({ usedNeural: true });
-    }
-  } catch {
-    // Cai silenciosamente para o fallback local fatiado ≤160 chars caso offline ou erro no Puter
+  if (mode === 'sounds' || !clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    playVoiceCue(options?.isError ? 'error' : 'success');
+    options?.onAudioEnd?.();
+    return { usedFallback: true };
   }
 
-  if (token !== playbackToken) return finish({ usedNeural: false });
-  await speakFallbackQueued160(clean, token, opts.onAudioStart);
-  return finish({ usedNeural: false });
+  const voice = selectApprovedPtBrVoice();
+  if (!voice) {
+    // Fallback automático anti-voz-robótica: usa apenas sinal sonoro sutil
+    playVoiceCue(options?.isError ? 'error' : 'success');
+    options?.onAudioEnd?.();
+    return { usedFallback: true };
+  }
+
+  return new Promise((resolve) => {
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.voice = voice;
+    utter.lang = voice.lang || 'pt-BR';
+    utter.rate = 1.05;
+    utter.pitch = 0.98;
+    utter.onstart = () => options?.onAudioStart?.();
+    utter.onend = () => {
+      options?.onAudioEnd?.();
+      resolve({ usedFallback: false });
+    };
+    utter.onerror = () => {
+      playVoiceCue('error');
+      options?.onAudioEnd?.();
+      resolve({ usedFallback: true });
+    };
+    window.speechSynthesis.speak(utter);
+  });
 }

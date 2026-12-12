@@ -229,10 +229,23 @@ export interface FinanceIncomeConfig {
 
 export type FinanceStatusMap = Record<string, 'pago' | 'pendente'>;
 
+export interface FinanceReceivable {
+  id: string;
+  nome: string;
+  valorTotal: number;
+  valorRestante: number;
+  observacao?: string;
+  data: string; // YYYY-MM-DD
+  status: 'pendente' | 'recebido';
+  updatedAt?: number;
+}
+
 export interface FinanceData {
   expenses: FinanceExpense[];
   incomeConfig: FinanceIncomeConfig;
   statuses: FinanceStatusMap;
+  saldoEmConta?: number;
+  receivables?: FinanceReceivable[];
 }
 
 export interface TripActivity {

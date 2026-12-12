@@ -22,6 +22,7 @@ import { migrateLegacyFinanceFromCloud } from '../../services/cloudSync';
 import { FinanceExpenseItem } from './FinanceExpenseItem';
 import { FinanceExpenseModal } from './FinanceExpenseModal';
 import { FinancePixHud } from './FinancePixHud';
+import { FinanceSaldoTab } from './FinanceSaldoTab';
 import {
   addMonths,
   buildStatusKey,
@@ -38,7 +39,7 @@ import {
   type ProjectedFinanceExpense,
 } from './financeEngine';
 
-type FinanceTab = 'resumo' | 'contas' | 'cartao-mae';
+type FinanceTab = 'saldo' | 'contas' | 'cartao-mae';
 type BillFilter = 'todas' | 'pendentes' | 'pagas';
 
 function EditableIncomeRow({
@@ -164,7 +165,8 @@ export function FinancePage() {
 
   const todayMonth = useMemo(() => getCurrentMonthKey(), []);
   const [currentMonth, setCurrentMonth] = useState(todayMonth);
-  const [activeTab, setActiveTab] = useState<FinanceTab>('resumo');
+  const [activeTab, setActiveTab] = useState<FinanceTab>('saldo');
+  const [resumoExpanded, setResumoExpanded] = useState(false);
   const [billFilter, setBillFilter] = useState<BillFilter>('todas');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -416,7 +418,7 @@ export function FinancePage() {
   const handleTogglePixMode = () => {
     setPixMode((prev) => {
       const next = !prev;
-      if (next && window.innerWidth < 960 && activeTab === 'resumo') {
+      if (next && window.innerWidth < 960 && activeTab === 'saldo') {
         setActiveTab('contas');
       }
       if (!next) {
@@ -609,7 +611,7 @@ export function FinancePage() {
         <div className="fin-tabs" role="tablist" aria-label="Visões de Finanças">
           {(
             [
-              { id: 'resumo', label: 'Resumo' },
+              { id: 'saldo', label: 'Saldo' },
               { id: 'contas', label: `Minhas Contas (${summary.igorTotalCount})` },
               { id: 'cartao-mae', label: 'Cartão & Mãe' },
             ] as const
@@ -628,9 +630,48 @@ export function FinancePage() {
         </div>
       </div>
 
-      {/* ==================== ABA 1: RESUMO ==================== */}
-      {activeTab === 'resumo' && (
-        <div className="fin-summary-grid">
+      {/* ==================== ABA 1: SALDO ==================== */}
+      {activeTab === 'saldo' && (
+        <FinanceSaldoTab
+          finance={finance}
+          onCommit={async (next, msg) => {
+            await persistFinance(next);
+            if (msg) showToast(msg, 'success');
+          }}
+        />
+      )}
+
+      {/* ==================== PAINEL RECOLHÍVEL DE RESUMO NO TOPO DE MINHAS CONTAS ==================== */}
+      {activeTab === 'contas' && (
+        <div style={{ marginBottom: 16 }}>
+          <button
+            type="button"
+            className="card"
+            style={{
+              width: '100%',
+              padding: '12px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+              marginBottom: resumoExpanded ? 14 : 0,
+              textAlign: 'left',
+            }}
+            onClick={() => setResumoExpanded((v) => !v)}
+          >
+            <div>
+              <span className="fin-eyebrow">Resumo do mês</span>
+              <span className="fin-num" style={{ marginLeft: 10, fontSize: '0.84rem', fontWeight: 600 }}>
+                Saldo previsto {formatCurrency(summary.saldoPrevisto)} · Falta pagar {formatCurrency(summary.totalIgorPendente)}
+              </span>
+            </div>
+            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              {resumoExpanded ? 'Recolher' : 'Expandir'}
+            </span>
+          </button>
+
+          {resumoExpanded && (
+            <div className="fin-summary-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             {/* Card Principal de Orçamento */}
             <section className="card fin-panel">
@@ -888,6 +929,8 @@ export function FinancePage() {
             </section>
           </div>
         </div>
+          )}
+        </div>
       )}
 
       {/* ==================== ABA 2: MINHAS CONTAS ==================== */}
@@ -1117,7 +1160,7 @@ export function FinancePage() {
         onDelete={(id, mode) => void handleDeleteExpense(id, mode)}
         initialExpense={editingExpense}
         currentMonth={currentMonth}
-        defaultTab={activeTab}
+        defaultTab={activeTab === 'saldo' ? 'contas' : activeTab}
       />
 
       {/* Modal: Importar / Migrar Dados do Financeiro Antigo */}

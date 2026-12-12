@@ -7,17 +7,25 @@ import {
   MicOff,
   RotateCcw,
   Send,
+  Settings2,
   Square,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
-import { askMeridianAssistant, getStoredGroqApiKey } from '../services/meridianAiService';
+import { askMeridianAssistant } from '../services/meridianAiService';
 import {
+  getSavedNeuralVoiceMode,
+  getSavedVoiceName,
+  listPtBrVoices,
+  playVoiceCue,
+  saveNeuralVoiceMode,
+  saveVoiceName,
   speakMeridianNeural,
   stopMeridianVoice,
   unlockMeridianAudio,
+  type MeridianVoiceMode,
 } from '../services/meridianVoice';
 
 interface SpeechRecognitionEventLike {
@@ -84,12 +92,18 @@ export function MeridianAssistantBar() {
   const [speaking, setSpeaking] = useState(false);
   const [mutedSpeech, setMutedSpeech] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [understoodText, setUnderstoodText] = useState('');
   const [errorText, setErrorText] = useState('');
   const [voiceNotice, setVoiceNotice] = useState('');
   const [voiceProgress, setVoiceProgress] = useState('');
+  const [showVoiceSettings, setShowVoiceSettings] = useState(false);
+  const [voiceMode, setVoiceMode] = useState<MeridianVoiceMode>(() => getSavedNeuralVoiceMode());
+  const [selectedVoiceName, setSelectedVoiceName] = useState<string>(() => getSavedVoiceName());
   const [undoInfo, setUndoInfo] = useState<{ summary: string; fn: () => Promise<void> } | null>(
     null
   );
+
+  const startListeningRef = useRef<(() => void) | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -124,37 +138,31 @@ export function MeridianAssistantBar() {
       }
 
       try {
-        const groqKey = getStoredGroqApiKey(data.userPreferences.groqApiKey);
-        const geminiKey = data.userPreferences.geminiApiKey || '';
-        const res = await askMeridianAssistant(clean, groqKey, {
-          onProgress: (msg) => setVoiceProgress(msg),
-        });
+        const res = await askMeridianAssistant(clean);
         setInput('');
-        // Exibe o texto imediatamente na tela (nunca trava esperando rede de áudio)
         setSyncingVoice(false);
         setVoiceProgress('');
+        setUnderstoodText(res.understoodText || clean);
         setReplyText(res.reply);
 
         if (!mutedSpeech) {
           setVoiceNotice('');
           setVoiceProgress('');
-          void speakMeridianNeural(res.reply, geminiKey, {
-            onProgress: (msg) => setVoiceProgress(msg),
-            onAudioStart: () => {
-              setVoiceProgress('');
-              setSpeaking(true);
-            },
+          void speakMeridianNeural(res.reply, '', {
+            overrideMode: voiceMode,
+            isError: res.isError,
+            onAudioStart: () => setSpeaking(true),
             onAudioEnd: () => {
-              setVoiceProgress('');
               setSpeaking(false);
+              if (res.expectFollowUp) {
+                window.setTimeout(() => startListeningRef.current?.(), 180);
+              }
             },
-          }).then((voiceRes) => {
-            setVoiceProgress('');
+          }).then(() => {
             setSpeaking(false);
-            if (voiceRes.fallbackReason) {
-              setVoiceNotice(voiceRes.fallbackReason);
-            }
           });
+        } else if (res.expectFollowUp) {
+          window.setTimeout(() => startListeningRef.current?.(), 250);
         }
 
         if (res.actionSummary && res.undo) {
@@ -168,21 +176,15 @@ export function MeridianAssistantBar() {
         setSyncingVoice(false);
         setVoiceProgress('');
         setReplyText('');
+        playVoiceCue('error');
         setErrorText(
-          err instanceof Error ? err.message : '[ERRO GROQ]: Falha desconhecida ao processar comando.'
+          err instanceof Error ? err.message : 'Não foi possível processar o comando.'
         );
       } finally {
         setThinking(false);
       }
     },
-    [
-      data.userPreferences.geminiApiKey,
-      data.userPreferences.groqApiKey,
-      mutedSpeech,
-      refreshData,
-      stopListening,
-      thinking,
-    ]
+    [mutedSpeech, refreshData, stopListening, thinking, voiceMode]
   );
 
   const startListening = useCallback(() => {
@@ -227,11 +229,16 @@ export function MeridianAssistantBar() {
       recognitionRef.current = rec;
       setErrorText('');
       setListening(true);
+      playVoiceCue('start');
       rec.start();
     } catch {
       setListening(false);
     }
   }, [handleSubmit]);
+
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  }, [startListening]);
 
   // Evento do botão no Header + atalho Alt + M + ESC
   useEffect(() => {
@@ -312,6 +319,16 @@ export function MeridianAssistantBar() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 28, height: 28 }}
+              onClick={() => setShowVoiceSettings((v) => !v)}
+              aria-label="Preferências de voz e sons"
+              title="Voz ou Só Sons"
+            >
+              <Settings2 size={14} />
+            </button>
             {speaking && (
               <button
                 type="button"
@@ -400,6 +417,63 @@ export function MeridianAssistantBar() {
           </button>
         </form>
 
+        {showVoiceSettings && (
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              padding: '8px 0 10px',
+              borderBottom: '1px solid var(--border-subtle)',
+              marginBottom: 8,
+              fontSize: '0.78rem',
+            }}
+          >
+            <button
+              type="button"
+              className={`btn ${voiceMode === 'voice' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ minHeight: 28, padding: '0 10px', fontSize: '0.74rem' }}
+              onClick={() => {
+                setVoiceMode('voice');
+                saveNeuralVoiceMode('voice');
+              }}
+            >
+              Voz
+            </button>
+            <button
+              type="button"
+              className={`btn ${voiceMode === 'sounds' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ minHeight: 28, padding: '0 10px', fontSize: '0.74rem' }}
+              onClick={() => {
+                setVoiceMode('sounds');
+                saveNeuralVoiceMode('sounds');
+                stopMeridianVoice();
+              }}
+            >
+              Só Sons
+            </button>
+            {voiceMode === 'voice' && (
+              <select
+                className="select"
+                style={{ flex: '1 1 160px', minHeight: 28, fontSize: '0.74rem', padding: '2px 8px' }}
+                value={selectedVoiceName}
+                onChange={(e) => {
+                  setSelectedVoiceName(e.target.value);
+                  saveVoiceName(e.target.value);
+                }}
+              >
+                <option value="">Automática (Neural PT-BR)</option>
+                {listPtBrVoices().map((v) => (
+                  <option key={v.name} value={v.name}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+
         {(thinking || syncingVoice) && !replyText && (
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', padding: '2px 4px' }}>
             {syncingVoice ? 'Sincronizando voz neural...' : 'Consultando registros internos...'}
@@ -427,6 +501,11 @@ export function MeridianAssistantBar() {
 
         {replyText && (
           <div className="meridian-ai-reply">
+            {understoodText && (
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                Entendido: “{understoodText}”
+              </div>
+            )}
             <div>{renderFormattedReply(replyText)}</div>
             {voiceProgress && (
               <div style={{ marginTop: 6, fontSize: '0.74rem', color: 'var(--accent-bronze)' }}>
