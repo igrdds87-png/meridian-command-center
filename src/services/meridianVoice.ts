@@ -56,7 +56,7 @@ export function saveVoiceName(name: string): void {
 
 export function listPtBrVoices(): SpeechSynthesisVoice[] {
   const all = refreshVoices();
-  return all.filter((v) => v.localService && /^pt(?:[-_]|$)/i.test(v.lang));
+  return all.filter((v) => v.localService && /^pt[-_]br$/i.test(v.lang));
 }
 
 function selectApprovedPtBrVoice(): SpeechSynthesisVoice | null {
@@ -162,7 +162,7 @@ export async function speakMeridianNeural(
     // Fallback automático anti-voz-robótica: usa apenas sinal sonoro sutil
     playVoiceCue(options?.isError ? 'error' : 'success');
     options?.onAudioEnd?.();
-    return { usedFallback: true };
+    return { usedFallback: true, fallbackReason: 'Nenhuma voz local pt-BR disponível. Instale uma voz portuguesa brasileira nas configurações de voz do sistema; a resposta textual continua disponível.' };
   }
 
   return new Promise((resolve) => {

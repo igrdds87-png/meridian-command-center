@@ -1,0 +1,103 @@
+import { createModel, type KaldiRecognizer, type Model } from 'vosk-browser';
+
+const MODEL_URL = `${import.meta.env.BASE_URL}models/vosk-model-small-pt-0.3.tar.gz`;
+const CACHE = 'meridian-voice-model-v1';
+const EXPECTED_BYTES = 32358832;
+const EXPECTED_SHA256 = 'd7c0e5abc0a0f7457d511fd4e12bc8e9be1fc1e21893beb77189c28e5adcca4e';
+
+async function verifiedBlob(response: Response): Promise<Blob> {
+  if (!response.ok) throw new Error(`Falha ao obter o modelo (${response.status}).`);
+  const blob = await response.blob();
+  if (blob.size !== EXPECTED_BYTES) throw new Error('O modelo baixado está incompleto.');
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  const hash = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');
+  if (hash !== EXPECTED_SHA256) throw new Error('A verificação do modelo falhou.');
+  return blob;
+}
+
+export async function hasOfflineModel(): Promise<boolean> {
+  if (!('caches' in window)) return false;
+  const response = await (await caches.open(CACHE)).match(MODEL_URL);
+  return !!response && Number(response.headers.get('content-length')) === EXPECTED_BYTES;
+}
+
+export async function downloadOfflineModel(onProgress: (message: string) => void): Promise<void> {
+  if (!('caches' in window)) throw new Error('Este navegador não oferece armazenamento offline para o modelo.');
+  if (await hasOfflineModel()) return;
+  onProgress('Baixando modelo de português (31 MB)…');
+  const response = await fetch(MODEL_URL, { cache: 'no-store' });
+  const blob = await verifiedBlob(response);
+  await (await caches.open(CACHE)).put(MODEL_URL, new Response(blob, {
+    headers: { 'content-type': 'application/gzip', 'content-length': String(blob.size) },
+  }));
+  onProgress('Modelo salvo para uso offline.');
+}
+
+export interface OfflineRecognizer {
+  pause(): void;
+  resume(): void;
+  stop(): Promise<void>;
+}
+
+export async function startOfflineRecognition(
+  onResult: (phrase: string) => void,
+  onPartial: (phrase: string) => void,
+  onError: (message: string) => void,
+): Promise<OfflineRecognizer> {
+  const cached = await (await caches.open(CACHE)).match(MODEL_URL);
+  if (!cached) throw new Error('Baixe o modelo de português antes de ligar a escuta.');
+  const blob = await cached.blob();
+  if (blob.size !== EXPECTED_BYTES) throw new Error('Modelo offline incompleto. Baixe novamente.');
+  const objectUrl = URL.createObjectURL(blob);
+  let model: Model | undefined;
+  let stream: MediaStream | undefined;
+  let context: AudioContext | undefined;
+  let source: MediaStreamAudioSourceNode | undefined;
+  let processor: ScriptProcessorNode | undefined;
+  let recognizer: KaldiRecognizer | undefined;
+  let paused = false;
+  try {
+    model = await createModel(objectUrl);
+    model.on('error', message => { if (message.event === 'error') onError(message.error); });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: true, noiseSuppression: true, channelCount: 1,
+    } });
+    context = new AudioContext();
+    await context.resume();
+    recognizer = new model.KaldiRecognizer(context.sampleRate);
+    recognizer.on('result', message => { if (message.event === 'result' && !paused) onResult(message.result.text); });
+    recognizer.on('partialresult', message => { if (message.event === 'partialresult' && !paused) onPartial(message.result.partial); });
+    recognizer.on('error', message => { if (message.event === 'error') onError(message.error); });
+    source = context.createMediaStreamSource(stream);
+    processor = context.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = event => {
+      if (!paused) recognizer?.acceptWaveform(event.inputBuffer);
+    };
+    source.connect(processor);
+    processor.connect(context.destination);
+    return {
+      pause() { paused = true; },
+      resume() { paused = false; },
+      async stop() {
+        paused = true;
+        processor?.disconnect();
+        source?.disconnect();
+        processor!.onaudioprocess = null;
+        stream?.getTracks().forEach(track => track.stop());
+        await context?.close();
+        recognizer?.remove();
+        model?.terminate();
+        URL.revokeObjectURL(objectUrl);
+      },
+    };
+  } catch (error) {
+    processor?.disconnect();
+    source?.disconnect();
+    stream?.getTracks().forEach(track => track.stop());
+    await context?.close();
+    recognizer?.remove();
+    model?.terminate();
+    URL.revokeObjectURL(objectUrl);
+    throw error;
+  }
+}
