@@ -1,3 +1,4 @@
+import { downloadVoice, PIPER_VOICE } from '../../services/downloadableVoice';
 import {
   getSavedNeuralVoiceMode,
   getSavedVoiceName,
@@ -102,6 +103,8 @@ export function SettingsPage() {
   const [previewingVoice, setPreviewingVoice] = useState(false);
   const [localVoices, setLocalVoices] = useState(listPtBrVoices);
   const [selectedVoice, setSelectedVoice] = useState(getSavedVoiceName);
+  const [downloadingVoice, setDownloadingVoice] = useState(false);
+  const [piperReady, setPiperReady] = useState(() => localStorage.getItem('meridian_piper_ready_v1') === '1');
   useEffect(() => {
     const update = () => setLocalVoices(listPtBrVoices());
     window.speechSynthesis?.addEventListener('voiceschanged', update);
@@ -651,7 +654,17 @@ export function SettingsPage() {
             >
               <option value="">Automática (voz local disponível)</option>
               {localVoices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
+              {piperReady && <option value={PIPER_VOICE}>Faber — brasileiro (voz baixada)</option>}
             </select>
+            <button type="button" className="btn btn-secondary" disabled={downloadingVoice || previewingVoice} onClick={async () => {
+              setDownloadingVoice(true); setVoicePreviewNotice('');
+              try {
+                await downloadVoice(setVoicePreviewProgress);
+                setPiperReady(true); setSelectedVoice(PIPER_VOICE); saveVoiceName(PIPER_VOICE);
+                setNeuralVoiceMode('voice'); saveNeuralVoiceMode('voice');
+              } catch (error) { setVoicePreviewNotice(String(error)); }
+              finally { setDownloadingVoice(false); }
+            }}>{downloadingVoice ? 'Baixando…' : 'Baixar voz Faber (pt-BR)'}</button>
             {localVoices.length < 2 && <small>Para outras vozes, instale vozes pt-BR nas configurações de fala do sistema.</small>}
 
             <button

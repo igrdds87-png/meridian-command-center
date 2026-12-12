@@ -1,3 +1,4 @@
+import { PIPER_VOICE, renderDownloadedVoice } from './downloadableVoice';
 export type MeridianVoiceMode = 'voice' | 'sounds';
 
 const VOICE_MODE_KEY = 'meridian_voice_output_mode_v2';
@@ -158,6 +159,28 @@ export async function speakMeridianNeural(
   }
 
   const voice = selectApprovedPtBrVoice();
+  if (getSavedVoiceName() === PIPER_VOICE) {
+    try {
+      options?.onProgress?.('Preparando voz local…');
+      const blob = await renderDownloadedVoice(clean, options?.onProgress);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      return await new Promise(resolve => {
+        const finish = (reason?: string) => {
+          audio.pause(); URL.revokeObjectURL(url); finishSpeech = undefined;
+          options?.onAudioEnd?.(); resolve({ usedFallback: !!reason, fallbackReason: reason });
+        };
+        finishSpeech = () => finish();
+        audio.onended = () => finish();
+        audio.onerror = () => finish('Não foi possível reproduzir a voz neste aparelho.');
+        audio.onplaying = () => options?.onAudioStart?.();
+        void audio.play().catch(error => finish(String(error)));
+      });
+    } catch (error) {
+      options?.onAudioEnd?.();
+      return { usedFallback: true, fallbackReason: String(error) };
+    }
+  }
   if (!voice) {
     // Fallback automático anti-voz-robótica: usa apenas sinal sonoro sutil
     playVoiceCue(options?.isError ? 'error' : 'success');

@@ -9,8 +9,10 @@ export default defineConfig(({ command }) => {
     base,
     worker: {
       format: 'es',
+      plugins: () => [{ name: 'piper-worker-single-thread', transform(code, id) { if (id.includes('piper-tts-web')) return code.replace('ort.env.wasm.numThreads = navigator.hardwareConcurrency', 'ort.env.wasm.numThreads = 1'); } }],
     },
     plugins: [
+      { name: 'piper-single-thread', transform(code, id) { if (id.includes('piper-tts-web') && code.includes('ort.env.wasm.numThreads = navigator.hardwareConcurrency')) return code.replace('ort.env.wasm.numThreads = navigator.hardwareConcurrency', 'ort.env.wasm.numThreads = 1'); } },
       react(),
       VitePWA({
         registerType: 'autoUpdate',
@@ -55,6 +57,8 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
+          globIgnores: ['tts/**'],
+          runtimeCaching: [{ urlPattern: /\/tts\//, handler: 'CacheFirst', options: { cacheName: 'meridian-tts-runtime-v1' } }],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           cleanupOutdatedCaches: true,

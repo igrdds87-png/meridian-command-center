@@ -493,6 +493,7 @@ export function MeridianAssistantBar() {
                 }}
               >
                 <option value="">Automática (voz local pt-BR)</option>
+                {localStorage.getItem('meridian_piper_ready_v1') === '1' && <option value="piper:pt_BR-faber-medium">Faber — brasileiro (voz baixada)</option>}
                 {listPtBrVoices().map((v) => (
                   <option key={v.voiceURI} value={v.voiceURI}>
                     {v.name}
