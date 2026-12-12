@@ -64,7 +64,7 @@ function selectApprovedPtBrVoice(): SpeechSynthesisVoice | null {
   const manualName = getSavedVoiceName();
   const female = /female|feminina|francisca|thalita|luciana|joana|maria|hel[oô][ií]sa|vitoria|vitória|raquel|fernanda/i;
   const brazil = ptVoices.filter(v => /^pt[-_]br/i.test(v.lang));
-  return ptVoices.find(v => v.name === manualName) ??
+  return ptVoices.find(v => v.voiceURI === manualName) ?? ptVoices.find(v => v.name === manualName) ??
     brazil.find(v => female.test(v.name)) ?? ptVoices.find(v => female.test(v.name)) ??
     brazil[0] ?? ptVoices[0] ?? null;
 }

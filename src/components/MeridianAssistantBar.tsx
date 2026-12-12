@@ -492,9 +492,9 @@ export function MeridianAssistantBar() {
                   saveVoiceName(e.target.value);
                 }}
               >
-                <option value="">Automática (Neural PT-BR)</option>
+                <option value="">Automática (voz local pt-BR)</option>
                 {listPtBrVoices().map((v) => (
-                  <option key={v.name} value={v.name}>
+                  <option key={v.voiceURI} value={v.voiceURI}>
                     {v.name}
                   </option>
                 ))}

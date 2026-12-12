@@ -1,5 +1,8 @@
 import {
   getSavedNeuralVoiceMode,
+  getSavedVoiceName,
+  listPtBrVoices,
+  saveVoiceName,
   saveNeuralVoiceMode,
   speakMeridianNeural,
   unlockMeridianAudio,
@@ -97,6 +100,14 @@ export function SettingsPage() {
     getSavedNeuralVoiceMode()
   );
   const [previewingVoice, setPreviewingVoice] = useState(false);
+  const [localVoices, setLocalVoices] = useState(listPtBrVoices);
+  const [selectedVoice, setSelectedVoice] = useState(getSavedVoiceName);
+  useEffect(() => {
+    const update = () => setLocalVoices(listPtBrVoices());
+    window.speechSynthesis?.addEventListener('voiceschanged', update);
+    update();
+    return () => window.speechSynthesis?.removeEventListener('voiceschanged', update);
+  }, []);
   const [voicePreviewNotice, setVoicePreviewNotice] = useState('');
   const [voicePreviewProgress, setVoicePreviewProgress] = useState('');
 
@@ -619,7 +630,7 @@ export function SettingsPage() {
           <div style={{ minWidth: 160 }}>
             <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Voz da Assistente</div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Voz neural gratuita em português (Puter.js • Sem chave de API)
+              Vozes locais pt-BR instaladas no dispositivo
             </div>
           </div>
 
@@ -627,19 +638,21 @@ export function SettingsPage() {
             <select
               className="input"
               aria-label="Voz da Assistente"
-              value={neuralVoiceMode}
+              value={selectedVoice}
               onChange={(e) => {
-                const val = e.target.value as MeridianVoiceMode;
-                setNeuralVoiceMode(val);
-                saveNeuralVoiceMode(val);
+                setSelectedVoice(e.target.value);
+                saveVoiceName(e.target.value);
+                setNeuralVoiceMode('voice');
+                saveNeuralVoiceMode('voice');
                 setVoicePreviewNotice('');
-                showToast('Voz neural da assistente atualizada.', 'success');
+                showToast('Voz local atualizada.', 'success');
               }}
               style={{ maxWidth: 270, minHeight: 36 }}
             >
-              <option value="Camila">Camila Neural (Padrão • Gratuita)</option>
-              <option value="Vitória">Vitória Neural (Gratuita)</option>
+              <option value="">Automática (voz local disponível)</option>
+              {localVoices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
             </select>
+            {localVoices.length < 2 && <small>Para outras vozes, instale vozes pt-BR nas configurações de fala do sistema.</small>}
 
             <button
               type="button"
