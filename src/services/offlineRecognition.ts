@@ -85,7 +85,7 @@ export async function startOfflineRecognition(
     context = new AudioContext();
     await context.resume();
     recognizer = new model.KaldiRecognizer(context.sampleRate);
-    onProgress('Microfone conectado; aguardando “Meridian”…');
+    onProgress('Microfone conectado; fale seu comando.');
     recognizer.on('result', message => { if (message.event === 'result' && !paused) onResult(message.result.text); });
     recognizer.on('partialresult', message => { if (message.event === 'partialresult' && !paused) onPartial(message.result.partial); });
     recognizer.on('error', message => { if (message.event === 'error') onError(message.error); });

@@ -17,7 +17,7 @@ import { useApp } from '../app/AppContext';
 import { resetVoiceContext } from '../services/engine/voiceEngine';
 import { askMeridianAssistant } from '../services/meridianAiService';
 import { downloadOfflineModel, hasOfflineModel, startOfflineRecognition, type OfflineRecognizer } from '../services/offlineRecognition';
-import { normalizePtBr, levenshteinDistance } from '../services/engine/voiceEngine';
+
 import {
   getSavedNeuralVoiceMode,
   getSavedVoiceName,
@@ -30,21 +30,6 @@ import {
   unlockMeridianAudio,
   type MeridianVoiceMode,
 } from '../services/meridianVoice';
-
-function wakeLength(phrase: string): number {
-  const words = normalizePtBr(phrase).replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/);
-  const names = ['meridian', 'miridian', 'meridia', 'miridia', 'meridiana', 'meridiano', 'meridien', 'miri', 'mire', 'miria', 'mirian', 'miriam'];
-  // The Portuguese model can split an unfamiliar proper name into two words.
-  for (let offset = 0; offset <= Math.min(2, words.length - 1); offset++) {
-    if (offset && !words.slice(0, offset).every(word => /^(oi|ola|ei|o|a|hey)$/.test(word))) break;
-    for (const count of [1, 2, 3]) {
-      if (offset + count > words.length) continue;
-      const candidate = words.slice(offset, offset + count).join('');
-      if (names.includes(candidate) || (candidate.length >= 6 && names.some(name => name.length >= 6 && levenshteinDistance(candidate, name) <= 2))) return offset + count;
-    }
-  }
-  return 0;
-}
 
 function renderInlineMarkdown(line: string) {
   const tokens = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
@@ -225,69 +210,40 @@ export function MeridianAssistantBar() {
     }
     setErrorText('');
     setListenStatus('Carregando reconhecimento local…');
-    let until = 0;
-    let lastSpeech = Date.now();
+
+
     let busy = false;
     let recognizer: OfflineRecognizer | null = null;
     const onPhrase = async (phrase: string) => {
       if (!active() || busy || !phrase.trim()) return;
-      const normalized = normalizePtBr(phrase).trim();
-      const nameWords = wakeLength(normalized);
-      const called = nameWords > 0;
       setUnderstoodText(phrase);
       setPartialText('');
-      lastSpeech = Date.now();
-      if (!called && Date.now() >= until) return;
-      const command = called ? phrase.trim().split(/\s+/).slice(nameWords).join(' ').trim() : phrase.trim();
-      if (/^(?:cancelar|cancela|pare|parar)$/i.test(normalizePtBr(command))) {
-        until = 0;
-        setListenStatus('Aguardando “Meridian”…');
-        return;
-      }
+      const command = phrase.trim();
       busy = true;
       recognizer?.pause();
       try {
-        if (!command) {
-          setReplyText('Sim, Senhor Igor?');
-          setListenStatus('Aguardando comando…');
-          if (!soundRef.current.mutedSpeech) {
-            const spoken = await speakMeridianNeural('Sim, Senhor Igor?', '', { overrideMode: soundRef.current.voiceMode });
-            if (spoken.fallbackReason) setVoiceNotice(spoken.fallbackReason);
-          }
-          until = Date.now() + 30_000;
-        } else {
-          setListenStatus('Processando comando…');
-          await submitRef.current(command, true);
-          until = Date.now() + 30_000;
-        }
+        setListenStatus('Processando comando…');
+        await submitRef.current(command, true);
       } finally {
         if (active()) {
           busy = false;
-          lastSpeech = Date.now();
           recognizer?.resume();
-          setListenStatus(Date.now() < until ? 'Aguardando continuação (30 s)…' : 'Aguardando “Meridian”…');
+          setListenStatus('Ouvindo: fale seu comando.');
         }
       }
     };
     try {
       recognizer = await startOfflineRecognition(
         phrase => { void onPhrase(phrase); },
-        partial => { if (active() && !busy) { setPartialText(partial); if (partial) lastSpeech = Date.now(); } },
+        partial => { if (active() && !busy) { setPartialText(partial);  } },
         error => { if (active()) { stopListening(); setErrorText(error); } },
         message => { if (active()) setListenStatus(message); },
       );
       if (!active()) { await recognizer.stop(); return; }
       recognitionRef.current = recognizer;
       setListening(true);
-      setListenStatus('Aguardando “Meridian”…');
+      setListenStatus('Ouvindo: fale seu comando.');
       playVoiceCue('start');
-      const timer = window.setInterval(() => {
-        if (!active()) { window.clearInterval(timer); return; }
-        if (until && Date.now() > until && Date.now() - lastSpeech > 2000) {
-          until = 0;
-          setListenStatus('Aguardando “Meridian”…');
-        }
-      }, 1000);
     } catch (error) {
       if (active()) {
         stopListening();
