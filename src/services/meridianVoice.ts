@@ -3,10 +3,6 @@ export type MeridianVoiceMode = 'voice' | 'sounds';
 const VOICE_MODE_KEY = 'meridian_voice_output_mode_v2';
 const VOICE_NAME_KEY = 'meridian_voice_selected_name_v2';
 
-const NEURAL_PRIORITY_RE =
-  /(natural|neural|online|francisca|thalita|antonio|luciana|joana|siri|enhanced)/i;
-const ROBOTIC_BLACKLIST_RE = /google\s+portugu[eê]s\s+do\s+brasil/i;
-
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let audioCtx: AudioContext | null = null;
 
@@ -60,21 +56,17 @@ export function saveVoiceName(name: string): void {
 
 export function listPtBrVoices(): SpeechSynthesisVoice[] {
   const all = refreshVoices();
-  return all.filter((v) => /^pt[-_]?br/i.test(v.lang) || /portugu[eê]s.*brasil/i.test(v.name));
+  return all.filter((v) => v.localService && /^pt(?:[-_]|$)/i.test(v.lang));
 }
 
 function selectApprovedPtBrVoice(): SpeechSynthesisVoice | null {
   const ptVoices = listPtBrVoices();
   const manualName = getSavedVoiceName();
-  if (manualName) {
-    const manual = ptVoices.find((v) => v.name === manualName);
-    if (manual && !ROBOTIC_BLACKLIST_RE.test(manual.name)) return manual;
-  }
-  // Filtro estrito: apenas vozes neurais/naturais aprovadas, bloqueando voz robótica padrão
-  const approved = ptVoices.find(
-    (v) => NEURAL_PRIORITY_RE.test(v.name) && !ROBOTIC_BLACKLIST_RE.test(v.name)
-  );
-  return approved || null;
+  const female = /female|feminina|francisca|thalita|luciana|joana|maria|hel[oô][ií]sa|vitoria|vitória|raquel|fernanda/i;
+  const brazil = ptVoices.filter(v => /^pt[-_]br/i.test(v.lang));
+  return ptVoices.find(v => v.name === manualName) ??
+    brazil.find(v => female.test(v.name)) ?? ptVoices.find(v => female.test(v.name)) ??
+    brazil[0] ?? ptVoices[0] ?? null;
 }
 
 export function unlockMeridianAudio(): void {
@@ -127,7 +119,10 @@ export function playVoiceCue(type: 'start' | 'success' | 'error'): void {
   }
 }
 
+let finishSpeech: (() => void) | undefined;
+
 export function stopMeridianVoice(): void {
+  finishSpeech?.();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -177,14 +172,17 @@ export async function speakMeridianNeural(
     utter.rate = 1.05;
     utter.pitch = 0.98;
     utter.onstart = () => options?.onAudioStart?.();
-    utter.onend = () => {
+    const finish = (failed = false) => {
+      finishSpeech = undefined;
+      utter.onend = utter.onerror = null;
       options?.onAudioEnd?.();
-      resolve({ usedFallback: false });
+      resolve({ usedFallback: failed });
     };
+    finishSpeech = finish;
+    utter.onend = () => finish();
     utter.onerror = () => {
       playVoiceCue('error');
-      options?.onAudioEnd?.();
-      resolve({ usedFallback: true });
+      finish(true);
     };
     window.speechSynthesis.speak(utter);
   });

@@ -40,11 +40,12 @@ interface SpeechRecognitionEventLike {
 }
 
 interface SpeechRecognitionLike {
+  processLocally: boolean;
   lang: string;
   interimResults: boolean;
   continuous: boolean;
   onresult: ((e: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -104,13 +105,16 @@ export function MeridianAssistantBar() {
     null
   );
 
-  const startListeningRef = useRef<(() => void) | null>(null);
+  const session = useRef(0);
+  const [listenStatus, setListenStatus] = useState('');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
   const stopListening = useCallback(() => {
+    session.current++;
+    setListenStatus('');
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -124,7 +128,7 @@ export function MeridianAssistantBar() {
       const clean = promptText.trim();
       if (!clean || thinking) return;
 
-      stopListening();
+      if (!fromVoice) stopListening();
       stopMeridianVoice();
       setSpeaking(false);
       unlockMeridianAudio();
@@ -153,21 +157,13 @@ export function MeridianAssistantBar() {
         if (!mutedSpeech) {
           setVoiceNotice('');
           setVoiceProgress('');
-          void speakMeridianNeural(res.speechText, '', {
+          const playback = speakMeridianNeural(res.speechText, '', {
             overrideMode: voiceMode,
             isError: res.isError,
             onAudioStart: () => setSpeaking(true),
-            onAudioEnd: () => {
-              setSpeaking(false);
-              if (fromVoice && res.expectFollowUp) {
-                window.setTimeout(() => startListeningRef.current?.(), 180);
-              }
-            },
-          }).then(() => {
-            setSpeaking(false);
+            onAudioEnd: () => setSpeaking(false),
           });
-        } else if (fromVoice && res.expectFollowUp) {
-          window.setTimeout(() => startListeningRef.current?.(), 250);
+          if (fromVoice) await playback;
         }
 
         if (res.actionSummary) await refreshData({ skipCloudPush: true });
@@ -177,6 +173,7 @@ export function MeridianAssistantBar() {
             setUndoInfo(null);
           }, 10_000);
         }
+        return res.expectFollowUp;
       } catch {
         setSyncingVoice(false);
         setVoiceProgress('');
@@ -190,58 +187,99 @@ export function MeridianAssistantBar() {
     [navigate, mutedSpeech, refreshData, stopListening, thinking, voiceMode]
   );
 
-  const startListening = useCallback(() => {
-    unlockMeridianAudio();
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionLike;
-      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-    };
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setErrorText('Reconhecimento de voz não suportado neste navegador. Digite sua pergunta.');
-      return;
-    }
-
-    try {
-      const rec = new SpeechRec();
-      rec.lang = 'pt-BR';
-      rec.interimResults = true;
-      rec.continuous = false;
-      let latestTranscript = '';
-
-      rec.onresult = (event) => {
-        let full = '';
-        for (let i = 0; i < event.results.length; i += 1) {
-          full += event.results[i][0]?.transcript || '';
-        }
-        latestTranscript = full.trim();
-        setInput(latestTranscript);
-      };
-
-      rec.onerror = () => {
-        setListening(false);
-      };
-
-      rec.onend = () => {
-        setListening(false);
-        if (latestTranscript) {
-          void handleSubmit(latestTranscript, true);
-        }
-      };
-
-      recognitionRef.current = rec;
-      setErrorText('');
-      setListening(true);
-      playVoiceCue('start');
-      rec.start();
-    } catch {
-      setListening(false);
-    }
-  }, [handleSubmit]);
-
+  const submitRef = useRef(handleSubmit);
+  const soundRef = useRef({ mutedSpeech, voiceMode });
   useEffect(() => {
-    startListeningRef.current = startListening;
-  }, [startListening]);
+    submitRef.current = handleSubmit;
+    soundRef.current = { mutedSpeech, voiceMode };
+  }, [handleSubmit, mutedSpeech, voiceMode]);
+
+  const startListening = useCallback(async () => {
+    unlockMeridianAudio();
+    stopListening();
+    stopMeridianVoice();
+    const id = session.current;
+    const active = () => session.current === id;
+    type LocalRecognizer = {
+      new (): SpeechRecognitionLike;
+      available?: (options: { langs: string[]; processLocally: true }) => Promise<string>;
+    };
+    const win = window as unknown as {
+      SpeechRecognition?: LocalRecognizer;
+      webkitSpeechRecognition?: LocalRecognizer;
+    };
+    const Recognition = win.SpeechRecognition || win.webkitSpeechRecognition;
+    const unavailable = 'Reconhecimento offline em português indisponível. Verifique o navegador e o pacote de idioma pt-BR.';
+    setErrorText('');
+    setListening(true);
+    let until = 0;
+    try {
+      if (!Recognition || !('processLocally' in Recognition.prototype)) throw new Error();
+      if (Recognition.available &&
+          await Recognition.available({ langs: ['pt-BR'], processLocally: true }) !== 'available') {
+        throw new Error();
+      }
+      if (!active()) return;
+      playVoiceCue('start');
+
+      const listen = () => {
+        if (!active()) return;
+        setListenStatus(Date.now() < until ? 'Aguardando comando…' : 'Diga “Meridian” para ativar.');
+        const rec = new Recognition();
+        rec.processLocally = true;
+        rec.lang = 'pt-BR';
+        rec.interimResults = false;
+        rec.continuous = false;
+        recognitionRef.current = rec;
+        let phrase = '';
+        rec.onresult = ({ results }) => {
+          if (results[0]?.isFinal) phrase = results[0][0].transcript.trim();
+        };
+        rec.onerror = ({ error }) => {
+          if (!active() || error === 'no-speech') return;
+          stopListening();
+          setErrorText(error === 'not-allowed' || error === 'audio-capture'
+            ? 'Verifique a permissão e a disponibilidade do microfone.' : unavailable);
+        };
+        rec.onend = async () => {
+          if (!active()) return;
+          recognitionRef.current = null;
+          const wake = /^mer[ií]dian\b[\s,.!?:-]*/i;
+          const called = wake.test(phrase);
+          if (phrase && (called || Date.now() < until)) {
+            const command = phrase.replace(wake, '').trim();
+            setListenStatus('');
+            if (!command) {
+              const answer = 'Sim, Senhor Igor?';
+              setReplyText(answer);
+              const sound = soundRef.current;
+              if (!sound.mutedSpeech) {
+                await speakMeridianNeural(answer, '', { overrideMode: sound.voiceMode });
+              }
+              until = Date.now() + 15000;
+            } else {
+              until = await submitRef.current(command, true) ? Date.now() + 60000 : 0;
+            }
+          }
+          if (active()) window.setTimeout(listen, 250);
+        };
+        try {
+          rec.start();
+        } catch {
+          stopListening();
+          setErrorText(unavailable);
+        }
+      };
+      listen();
+    } catch {
+      if (active()) {
+        stopListening();
+        setErrorText(unavailable);
+      }
+    }
+  }, [stopListening]);
+
+  useEffect(() => () => stopListening(), [stopListening]);
 
   // Evento do botão no Header + atalho Alt + M + ESC
   useEffect(() => {
@@ -279,6 +317,10 @@ export function MeridianAssistantBar() {
     };
   }, [open, stopListening]);
 
+  useEffect(() => {
+    if (!open) { resetVoiceContext(); stopListening(); }
+  }, [open, stopListening]);
+
   // Abertura direta em escuta via parâmetro #/?voice=1
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -306,10 +348,6 @@ export function MeridianAssistantBar() {
     }
     showToast('Ação desfeita com sucesso.', 'info');
   };
-
-  useEffect(() => {
-    if (!open) resetVoiceContext();
-  }, [open]);
 
   if (!open) return null;
 
@@ -486,6 +524,7 @@ export function MeridianAssistantBar() {
           </div>
         )}
 
+        {listenStatus && <small role="status">{listenStatus}</small>}
         {(thinking || syncingVoice) && !replyText && (
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', padding: '2px 4px' }}>
             {syncingVoice ? 'Sincronizando voz neural...' : 'Consultando registros internos...'}
