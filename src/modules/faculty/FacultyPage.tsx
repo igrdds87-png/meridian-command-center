@@ -85,7 +85,12 @@ export function FacultyPage() {
   const { data, refreshData, showToast, quickCreateTarget, quickCreateDate, consumeQuickCreate } = useApp();
 
   // Exclusivamente 3 abas limpas e diretas
-  const [tab, setTab] = useState<'overview' | 'subjects' | 'pdf'>('overview');
+  const [tab, setTab] = useState<'overview' | 'subjects' | 'pdf'>(() => window.location.hash.includes('assistant=pdf') ? 'pdf' : 'overview');
+  useEffect(() => {
+    const open = () => { if(window.location.hash.includes('assistant=pdf')) setTab('pdf'); };
+    window.addEventListener('hashchange',open);
+    return () => window.removeEventListener('hashchange',open);
+  }, []);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
 
@@ -1064,6 +1069,7 @@ export function FacultyPage() {
         <div>
           <input
             ref={pdfInputRef}
+            id="meridian-pdf-import"
             type="file"
             accept="application/pdf,.pdf"
             style={{ display: 'none' }}

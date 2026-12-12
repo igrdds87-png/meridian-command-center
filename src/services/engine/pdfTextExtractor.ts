@@ -27,6 +27,24 @@ export interface StoredPdfRecord {
   deletedAt?: number | null;
 }
 
+export async function findPdfPassages(record: StoredPdfRecord, terms: string[]): Promise<{page:number;text:string}[]> {
+  const data=await toUint8Array(record);
+  if(!data)return [];
+  const task=pdfjsLib.getDocument({data});const pdf=await task.promise;
+  const matches:{page:number;text:string}[]=[];
+  try {
+    for(let page=1;page<=pdf.numPages;page++){
+      const content=await (await pdf.getPage(page)).getTextContent();
+      const text=content.items.map(item=>'str' in item?item.str:'').join(' ').trim();
+      if(!text)continue;
+      const folded=normalizarTextoBusca(text);const index=terms.length?terms.map(t=>folded.indexOf(t)).filter(i=>i>=0).sort((a,b)=>a-b)[0]:0;
+      if(index!==undefined)matches.push({page,text:text.slice(Math.max(0,index-100),index+700)});
+      if(matches.length>=6)break;
+    }
+    return matches;
+  }finally{await task.destroy();}
+}
+
 function normalizarTextoBusca(str: string): string {
   return String(str || '')
     .normalize('NFD')

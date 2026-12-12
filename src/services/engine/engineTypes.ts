@@ -16,6 +16,8 @@ export type Entities = ReturnType<typeof parseWhen> & {
   person?: string;
   listId?: string;
   route?: string;
+  externalUrl?: string;
+  uiAction?: { type: string; value?: string };
 };
 export interface VoiceEngineResult {
   reply: string;
@@ -30,6 +32,8 @@ export interface VoiceEngineResult {
   needsConfirmation?: boolean;
   isError?: boolean;
   route?: string;
+  externalUrl?: string;
+  uiAction?: { type: string; value?: string };
 }
-export type Outcome = Pick<VoiceEngineResult, 'reply' | 'actionSummary' | 'undo' | 'isError' | 'route'>;
+export type Outcome = Pick<VoiceEngineResult, 'reply' | 'actionSummary' | 'undo' | 'isError' | 'route' | 'externalUrl' | 'uiAction'>;
 export type Proposal = { summary: string; execute: () => Promise<Outcome> };

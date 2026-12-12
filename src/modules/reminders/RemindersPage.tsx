@@ -223,7 +223,7 @@ export function RemindersPage() {
         (form.frequency === 'monthly' ||
           (form.frequency === 'custom' && form.customUnit === 'months')) &&
         resolvedDate
-          ? Number(resolvedDate.split('-')[2]) || editing?.diaDoMes || 1
+          ? (editing?.date === resolvedDate ? editing.recurrenceConfig?.dayOfMonth || editing.diaDoMes : undefined) || Number(resolvedDate.split('-')[2]) || 1
           : undefined;
 
       const recurrenceConfig: RecurrenceConfig =
@@ -254,6 +254,7 @@ export function RemindersPage() {
         form.weekdays.length > 0;
 
       await saveReminder({
+        ...editing,
         id: editing?.id,
         createdAt: editing?.createdAt,
         title: form.title.trim(),
@@ -263,7 +264,7 @@ export function RemindersPage() {
         priority: form.priority,
         listId: form.listId,
         recurrence: frequencyToRuleLabel(form.frequency),
-        recurrenceConfig,
+        recurrenceConfig: { ...editing?.recurrenceConfig, ...recurrenceConfig },
         ...(monthlyDay ? { diaDoMes: monthlyDay } : {}),
         ...(hasWeekdays ? { diasSemanaRecorrentes: form.weekdays } : {}),
         ...(form.frequency !== 'none' ? { recorrenteContinuo: true } : {}),

@@ -179,6 +179,8 @@ function sanitizeReminder(raw: unknown): Reminder | null {
     priority,
     listId: asCleanStr(r.listId, 120, ''),
     recurrence,
+    seriesId: asCleanStr(r.seriesId, 120) || undefined,
+    occurrenceKey: asCleanStr(r.occurrenceKey, 240) || undefined,
     recurrenceConfig:
       r.recurrenceConfig && typeof r.recurrenceConfig === 'object'
         ? (r.recurrenceConfig as Reminder['recurrenceConfig'])

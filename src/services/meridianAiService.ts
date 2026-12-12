@@ -1,4 +1,5 @@
 import { processVoiceCommand, type VoiceEngineResult } from './engine/voiceEngine';
+import { processNaturalCommand } from './engine/naturalEngine';
 
 export function sanitizeGeminiApiKey(raw: string): string {
   return String(raw || '').replace(/[\s\r\n"']/g, '').trim();
@@ -35,5 +36,5 @@ export async function askMeridianAssistant(
   _unusedKey?: string,
   _options?: { onProgress?: (status: string) => void }
 ): Promise<MeridianAiResult> {
-  return processVoiceCommand(userMessage);
+  return (await processNaturalCommand(userMessage)) || processVoiceCommand(userMessage);
 }

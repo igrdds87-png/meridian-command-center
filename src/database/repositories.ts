@@ -21,7 +21,7 @@ import type {
   Trip,
   UserPreferences,
 } from './types';
-import { computeNextRecurrenceDate, getTodayStr } from '../utils/dates';
+import { computeNextRecurrenceDate, getTodayStr, normalizeRecurrenceConfig } from '../utils/dates';
 import { extractTextFromPdfRecord } from '../services/engine/pdfTextExtractor';
 
 export interface MeridianSnapshot {
@@ -86,6 +86,7 @@ export function deduplicateReminderClones(
     const descKey = normalizeDedupKey(rem.description);
     const duplicateOf = keptActive.find(
       (existing) =>
+        !!rem.occurrenceKey && existing.occurrenceKey === rem.occurrenceKey &&
         normalizeDedupKey(existing.title) === titleKey &&
         existing.listId === rem.listId &&
         (existing.date || '') === (rem.date || '') &&
@@ -234,6 +235,7 @@ export async function saveReminder(
     const duplicate = existingAll.find(
       (r) =>
         !r.deletedAt &&
+        !!input.occurrenceKey && r.occurrenceKey === input.occurrenceKey &&
         normalizeDedupKey(r.title) === titleKey &&
         r.listId === input.listId &&
         (r.date || '') === (input.date || '') &&
@@ -272,7 +274,6 @@ export async function toggleReminderCompleted(reminder: Reminder): Promise<{ upd
     completedAt: nextCompleted ? getTodayStr() : null,
     updatedAt: now,
   };
-  await db.put('reminders', updated);
 
   let spawned: Reminder | undefined;
   const hasRecurrence =
@@ -280,8 +281,14 @@ export async function toggleReminderCompleted(reminder: Reminder): Promise<{ upd
     reminder.recurrence !== 'Nenhuma';
 
   if (nextCompleted && hasRecurrence) {
-    const baseDate = reminder.date || getTodayStr();
-    const nextDate = computeNextRecurrenceDate(baseDate, reminder.recurrence, reminder.recurrenceConfig);
+    const cfg = reminder.recurrenceConfig;
+    const baseDate = cfg?.anchor === 'completion' ? getTodayStr() : reminder.date || getTodayStr();
+    const anchored = { ...normalizeRecurrenceConfig(reminder.recurrence,cfg), dayOfMonth:cfg?.dayOfMonth || +(reminder.date || baseDate).slice(-2) };
+    let nextDate = computeNextRecurrenceDate(baseDate, reminder.recurrence, anchored);
+    let skipped = 0;
+    while (nextDate && (cfg?.exceptions?.includes(nextDate) || (cfg?.startDate && nextDate < cfg.startDate)) && skipped++ < 500)
+      nextDate = computeNextRecurrenceDate(nextDate, reminder.recurrence, anchored);
+    if (skipped >= 500 || (nextDate && cfg?.endDate && nextDate > cfg.endDate)) nextDate = null;
     if (nextDate) {
       spawned = {
         ...reminder,
@@ -291,11 +298,25 @@ export async function toggleReminderCompleted(reminder: Reminder): Promise<{ upd
         completedAt: null,
         createdAt: now,
         updatedAt: now,
+        recurrenceConfig: anchored,
+        seriesId: reminder.seriesId || reminder.id,
+        occurrenceKey: (reminder.seriesId || reminder.id) + ':' + nextDate + ':' + reminder.time,
       };
-      await db.put('reminders', spawned);
     }
   }
 
+  const tx = db.transaction('reminders', 'readwrite');
+  const current = await tx.store.get(reminder.id);
+  if (!current || current.updatedAt !== reminder.updatedAt || current.completed !== reminder.completed) {
+    tx.abort(); throw new Error('O lembrete mudou. Consulte novamente.');
+  }
+  await tx.store.put(updated);
+  if (spawned) {
+    const occurrences=await tx.store.getAll();
+    if(occurrences.some(r=>!r.deletedAt&&r.occurrenceKey===spawned!.occurrenceKey))spawned=undefined;
+    else await tx.store.put(spawned);
+  }
+  await tx.done;
   return { updated, spawned };
 }
 

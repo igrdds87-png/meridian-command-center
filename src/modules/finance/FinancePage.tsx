@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { context as assistantContext } from '../../services/engine/naturalShared';
 import {
   ArrowDownRight,
   Calculator,
@@ -164,7 +165,7 @@ export function FinancePage() {
   const { data, refreshData, showToast, quickCreateTarget, consumeQuickCreate, cloudMeta } = useApp();
 
   const todayMonth = useMemo(() => getCurrentMonthKey(), []);
-  const [currentMonth, setCurrentMonth] = useState(todayMonth);
+  const [currentMonth, setCurrentMonth] = useState(() => window.location.hash.includes('assistant=pix') && assistantContext.pix.month ? assistantContext.pix.month : todayMonth);
   const [activeTab, setActiveTab] = useState<FinanceTab>('saldo');
   const [resumoExpanded, setResumoExpanded] = useState(false);
   const [billFilter, setBillFilter] = useState<BillFilter>('todas');
@@ -180,9 +181,21 @@ export function FinancePage() {
   const [migrateError, setMigrateError] = useState('');
   const legacyFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [pixMode, setPixMode] = useState(false);
-  const [pixSelectedIds, setPixSelectedIds] = useState<Set<string>>(() => new Set());
-  const [pixManualDelta, setPixManualDelta] = useState(0);
+  const [pixMode, setPixMode] = useState(() => window.location.hash.includes('assistant=pix'));
+  const [pixSelectedIds, setPixSelectedIds] = useState<Set<string>>(() => new Set(window.location.hash.includes('assistant=pix') ? assistantContext.pix.ids : []));
+  const [pixManualDelta, setPixManualDelta] = useState(() => window.location.hash.includes('assistant=pix') ? assistantContext.pix.delta : 0);
+  useEffect(() => { assistantContext.month=currentMonth;assistantContext.displayedMonth=currentMonth; },[currentMonth]);
+  useEffect(() => { if(pixMode) assistantContext.pix={ids:[...pixSelectedIds],delta:pixManualDelta,month:currentMonth}; },[pixMode,pixSelectedIds,pixManualDelta,currentMonth]);
+  useEffect(() => {
+    const apply = (event: Event) => {
+      const detail = (event as CustomEvent<{ ids: string[]; delta: number; month: string }>).detail;
+      if (!detail || !Array.isArray(detail.ids) || !Number.isFinite(detail.delta)) return;
+      setPixMode(true); setPixSelectedIds(new Set(detail.ids)); setPixManualDelta(detail.delta);
+      if (/^\d{4}-\d{2}$/.test(detail.month)) setCurrentMonth(detail.month);
+    };
+    window.addEventListener('meridian:pix', apply);
+    return () => window.removeEventListener('meridian:pix', apply);
+  }, []);
 
   const finance = data.finance;
 

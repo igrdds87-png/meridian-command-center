@@ -33,6 +33,10 @@ export interface RecurrenceConfig {
   dayOfMonth?: number; // 1..31 (para 'monthly' ou 'custom' com unit === 'months')
   interval?: number; // >= 1 (ex.: 2 para quinzenal / a cada 2 semanas / a cada 3 meses)
   unit?: RecurrenceUnit; // para frequency === 'custom'
+  anchor?: 'calendar' | 'completion';
+  startDate?: string;
+  endDate?: string;
+  exceptions?: string[];
 }
 
 export type ListAccentColor = 'graphite' | 'slate' | 'sage' | 'amber' | 'rose' | 'plum';
@@ -64,6 +68,8 @@ export interface Reminder {
   createdAt: number;
   updatedAt: number;
   deletedAt?: number | null;
+  seriesId?: string;
+  occurrenceKey?: string;
 }
 
 export type AcademicActivityType =

@@ -13,7 +13,7 @@ import { daysUntil } from '../dateTimeParser';
 import { displayDate, missing, sayTime, when } from '../responseGenerator';
 import { fold } from '../textNormalizer';
 
-type Item = { date: string; time: string; title: string; kind: string; endTime?: string };
+type Item = { id?: string; date: string; time: string; title: string; kind: string; endTime?: string };
 function tripAnswer(s: MeridianSnapshot, n: string, today: string, time: string) {
   const trips = s.trips.map((t) => ({
     ...t,
@@ -230,7 +230,7 @@ export function query(id: Intent, n: string, e: Entities, s: MeridianSnapshot, n
     );
   const seen = new Set<string>();
   const unique = filtered.filter((a) => {
-    const key = [a.date, a.time, fold(a.title)].join('|');
+    const key = [a.kind, a.id || a.title, a.date, a.time].join('|');
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

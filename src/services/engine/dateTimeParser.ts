@@ -37,7 +37,7 @@ export function parseWhen(raw: string, now: Date) {
   const month = take(/\b(?:proximo mes|mes que vem|este mes|nesse mes)\b/);
   const calendar = take(
     new RegExp(
-      '\\b(?:dia )?(\\d{1,2})(?: de (' +
+      '\\b(?:dia )?(' + number + ')(?: de (' +
         months.join('|') +
         ')(?: de (\\d{4}))?|/(\\d{1,2})(?:/(\\d{4}))?)\\b',
     ),
@@ -67,7 +67,7 @@ export function parseWhen(raw: string, now: Date) {
         : (diff + 7) % 7 || (weekday[0].startsWith('proxim') ? 7 : 0),
     );
   } else if (calendar || day || natal) {
-    const d = calendar ? +calendar[1] : day ? value(day[1]) : 25;
+    const d = calendar ? value(calendar[1]) : day ? value(day[1]) : 25;
     const mo = calendar
       ? calendar[4]
         ? +calendar[4] - 1

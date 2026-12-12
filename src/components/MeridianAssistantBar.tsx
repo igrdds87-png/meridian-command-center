@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
 import { resetVoiceContext } from '../services/engine/voiceEngine';
+import { resetNaturalContext } from '../services/engine/naturalEngine';
 import { askMeridianAssistant } from '../services/meridianAiService';
 import { downloadOfflineModel, hasOfflineModel, startOfflineRecognition, type OfflineRecognizer } from '../services/offlineRecognition';
 
@@ -62,7 +63,7 @@ function renderFormattedReply(text: string) {
 }
 
 export function MeridianAssistantBar() {
-  const { refreshData, showToast } = useApp();
+  const { refreshData, showToast, setThemePref } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -74,6 +75,7 @@ export function MeridianAssistantBar() {
   const [speaking, setSpeaking] = useState(false);
   const [mutedSpeech, setMutedSpeech] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [externalUrl, setExternalUrl] = useState('');
   const [understoodText, setUnderstoodText] = useState('');
   const [errorText, setErrorText] = useState('');
   const [voiceNotice, setVoiceNotice] = useState('');
@@ -120,6 +122,7 @@ export function MeridianAssistantBar() {
       setErrorText('');
       setVoiceNotice('');
       setReplyText('');
+      setExternalUrl('');
       setUndoInfo(null);
       if (undoTimerRef.current != null) {
         window.clearTimeout(undoTimerRef.current);
@@ -133,12 +136,16 @@ export function MeridianAssistantBar() {
         setVoiceProgress('');
         setUnderstoodText(res.understoodText || clean);
         setReplyText(res.reply);
+        if (res.externalUrl && /^https:\/\//.test(res.externalUrl)) setExternalUrl(res.externalUrl);
+        if (res.uiAction?.type === 'theme' && ['dark','light','system'].includes(res.uiAction.value || '')) setThemePref(res.uiAction.value as 'dark'|'light'|'system');
+        if (res.uiAction?.type === 'mute') { setMutedSpeech(res.uiAction.value === 'true'); if(res.uiAction.value === 'true') stopMeridianVoice(); }
+        if (res.uiAction?.type === 'voice') setSelectedVoiceName(res.uiAction.value || '');
         if (res.route) {
           navigate(res.route);
           setOpen(false);
         }
 
-        if (!mutedSpeech) {
+        if (!mutedSpeech && !(res.uiAction?.type === 'mute' && res.uiAction.value === 'true')) {
           setVoiceNotice('');
           setVoiceProgress('');
           const playback = speakMeridianNeural(res.speechText, '', {
@@ -153,7 +160,7 @@ export function MeridianAssistantBar() {
           }
         }
 
-        if (res.actionSummary) await refreshData({ skipCloudPush: true });
+        if (res.actionSummary) await refreshData();
         if (res.actionSummary && res.undo) {
           setUndoInfo({ summary: res.actionSummary, fn: res.undo });
           undoTimerRef.current = window.setTimeout(() => {
@@ -171,7 +178,7 @@ export function MeridianAssistantBar() {
         setThinking(false);
       }
     },
-    [navigate, mutedSpeech, refreshData, stopListening, thinking, voiceMode]
+    [navigate, mutedSpeech, refreshData, stopListening, thinking, voiceMode, setThemePref]
   );
 
   const submitRef = useRef(handleSubmit);
@@ -291,7 +298,7 @@ export function MeridianAssistantBar() {
   }, [open, stopListening]);
 
   useEffect(() => {
-    if (!open) { resetVoiceContext(); stopListening(); }
+    if (!open) { resetVoiceContext(); resetNaturalContext(); stopListening(); }
   }, [open, stopListening]);
 
   // Abertura direta em escuta via parâmetro #/?voice=1
@@ -313,7 +320,7 @@ export function MeridianAssistantBar() {
     }
     try {
       await fn();
-      await refreshData({ skipCloudPush: true });
+      await refreshData();
     } catch {
       setErrorText('Não consegui desfazer. Confira os registros.');
       return;
@@ -528,6 +535,7 @@ export function MeridianAssistantBar() {
               </div>
             )}
             <div>{renderFormattedReply(replyText)}</div>
+            {externalUrl && <a className="btn btn-secondary" href={externalUrl} target="_blank" rel="noopener noreferrer">Abrir link solicitado</a>}
             {voiceProgress && (
               <div style={{ marginTop: 6, fontSize: '0.74rem', color: 'var(--accent-bronze)' }}>
                 {voiceProgress}

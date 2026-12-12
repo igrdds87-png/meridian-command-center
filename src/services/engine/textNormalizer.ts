@@ -236,3 +236,9 @@ export function normalizePtBr(raw: string) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** Number entities for command parsing; original names and descriptions stay untouched. */
+export function normalizeCommand(raw:string):string {
+  const words='zero|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|duzentas|trezentos|trezentas|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil';
+  return normalizePtBr(raw).replace(new RegExp('\\b(?:'+words+')(?: (?:e )?(?:'+words+'))*\\b','g'),value=>String(parseSpokenNumberChunk(value.split(' '))??value));
+}

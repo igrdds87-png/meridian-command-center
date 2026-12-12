@@ -12,6 +12,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isResting = location.pathname === '/';
   const openingFromRest = !isResting && prevPathRef.current === '/';
+  useEffect(() => {
+    if(new URLSearchParams(location.search).get('assistant') === 'import')
+      document.getElementById('meridian-backup-import')?.closest('section')?.scrollIntoView({ block:'center' });
+  }, [location.pathname,location.search]);
 
   useEffect(() => {
     prevPathRef.current = location.pathname;

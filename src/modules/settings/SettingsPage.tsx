@@ -1111,6 +1111,7 @@ export function SettingsPage() {
 
           <input
             ref={fileInputRef}
+            id="meridian-backup-import"
             type="file"
             accept=".json,.meridian,application/json"
             style={{ display: 'none' }}
