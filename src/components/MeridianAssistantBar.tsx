@@ -17,7 +17,7 @@ import { useApp } from '../app/AppContext';
 import { resetVoiceContext } from '../services/engine/voiceEngine';
 import { askMeridianAssistant } from '../services/meridianAiService';
 import { downloadOfflineModel, hasOfflineModel, startOfflineRecognition, type OfflineRecognizer } from '../services/offlineRecognition';
-import { normalizePtBr } from '../services/engine/voiceEngine';
+import { normalizePtBr, levenshteinDistance } from '../services/engine/voiceEngine';
 import {
   getSavedNeuralVoiceMode,
   getSavedVoiceName,
@@ -31,7 +31,20 @@ import {
   type MeridianVoiceMode,
 } from '../services/meridianVoice';
 
-const wakePattern = /^(?:meridian|miridian|meridia|miridia|meridiana)\b[\s,.!?:-]*/;
+function wakeLength(phrase: string): number {
+  const words = normalizePtBr(phrase).replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/);
+  const names = ['meridian', 'miridian', 'meridia', 'miridia', 'meridiana', 'meridiano', 'meridien', 'miri', 'mire', 'miria', 'mirian', 'miriam'];
+  // The Portuguese model can split an unfamiliar proper name into two words.
+  for (let offset = 0; offset <= Math.min(2, words.length - 1); offset++) {
+    if (offset && !words.slice(0, offset).every(word => /^(oi|ola|ei|o|a|hey)$/.test(word))) break;
+    for (const count of [1, 2, 3]) {
+      if (offset + count > words.length) continue;
+      const candidate = words.slice(offset, offset + count).join('');
+      if (names.includes(candidate) || (candidate.length >= 6 && names.some(name => name.length >= 6 && levenshteinDistance(candidate, name) <= 2))) return offset + count;
+    }
+  }
+  return 0;
+}
 
 function renderInlineMarkdown(line: string) {
   const tokens = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
@@ -219,12 +232,13 @@ export function MeridianAssistantBar() {
     const onPhrase = async (phrase: string) => {
       if (!active() || busy || !phrase.trim()) return;
       const normalized = normalizePtBr(phrase).trim();
-      const called = wakePattern.test(normalized);
+      const nameWords = wakeLength(normalized);
+      const called = nameWords > 0;
       setUnderstoodText(phrase);
       setPartialText('');
       lastSpeech = Date.now();
       if (!called && Date.now() >= until) return;
-      const command = called ? phrase.trim().split(/\s+/).slice(1).join(' ').trim() : phrase.trim();
+      const command = called ? phrase.trim().split(/\s+/).slice(nameWords).join(' ').trim() : phrase.trim();
       if (/^(?:cancelar|cancela|pare|parar)$/i.test(normalizePtBr(command))) {
         until = 0;
         setListenStatus('Aguardando “Meridian”…');
