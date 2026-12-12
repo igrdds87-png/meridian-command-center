@@ -113,8 +113,9 @@ export function deduplicateReminderClones(
 
 export async function loadAllData(options?: {
   includeDeleted?: boolean;
+  readOnly?: boolean;
 }): Promise<MeridianSnapshot> {
-  await ensureInitialStores();
+  if (!options?.readOnly) await ensureInitialStores();
   const db = await getDb();
   const now = Date.now();
 
@@ -157,7 +158,7 @@ export async function loadAllData(options?: {
     .filter((l) => l.deletedAt && now - l.deletedAt > TOMBSTONE_TTL_MS)
     .map((l) => l.id);
 
-  if (tombstonedClones.length > 0 || expiredRemIds.length > 0 || expiredListIds.length > 0) {
+  if (!options?.readOnly && (tombstonedClones.length > 0 || expiredRemIds.length > 0 || expiredListIds.length > 0)) {
     const cleanupTx = db.transaction(['reminders', 'reminderLists'], 'readwrite');
     for (const clone of tombstonedClones) {
       await cleanupTx.objectStore('reminders').put(clone);
@@ -191,26 +192,7 @@ export async function loadAllData(options?: {
     ...((notifRow?.value as Partial<NotificationSettings>) || {}),
   };
 
-  const rawFinance = financeRow?.value as Partial<FinanceData> | undefined;
-  const mergedFinance: FinanceData = {
-    expenses: Array.isArray(rawFinance?.expenses) ? rawFinance.expenses : [],
-    incomeConfig: {
-      defaults: {
-        salario: Number(rawFinance?.incomeConfig?.defaults?.salario) || 0,
-        extra: Number(rawFinance?.incomeConfig?.defaults?.extra) || 0,
-      },
-      overrides:
-        rawFinance?.incomeConfig?.overrides && typeof rawFinance.incomeConfig.overrides === 'object'
-          ? rawFinance.incomeConfig.overrides
-          : {},
-    },
-    statuses:
-      rawFinance?.statuses && typeof rawFinance.statuses === 'object' ? rawFinance.statuses : {},
-    saldoEmConta: Number.isFinite(Number(rawFinance?.saldoEmConta))
-      ? Number(rawFinance?.saldoEmConta)
-      : 0,
-    receivables: Array.isArray(rawFinance?.receivables) ? rawFinance.receivables : [],
-  };
+  const mergedFinance = normalizeFinance(financeRow?.value);
 
   return {
     reminders,
@@ -581,7 +563,39 @@ export async function saveNotificationSettings(settings: NotificationSettings): 
 
 /* ==================== FINANÇAS (NATIVO) ==================== */
 
-export async function saveFinanceData(finance: FinanceData): Promise<void> {
+function normalizeFinance(rawFinance?: Partial<FinanceData>): FinanceData {
+  return {
+    expenses: Array.isArray(rawFinance?.expenses) ? rawFinance.expenses : [],
+    incomeConfig: {
+      defaults: {
+        salario: Number(rawFinance?.incomeConfig?.defaults?.salario) || 0,
+        extra: Number(rawFinance?.incomeConfig?.defaults?.extra) || 0,
+      },
+      overrides:
+        rawFinance?.incomeConfig?.overrides && typeof rawFinance.incomeConfig.overrides === 'object'
+          ? rawFinance.incomeConfig.overrides
+          : {},
+    },
+    statuses:
+      rawFinance?.statuses && typeof rawFinance.statuses === 'object' ? rawFinance.statuses : {},
+    saldoEmConta: Number.isFinite(Number(rawFinance?.saldoEmConta))
+      ? Number(rawFinance?.saldoEmConta)
+      : 0,
+    receivables: Array.isArray(rawFinance?.receivables) ? rawFinance.receivables : [],
+  };
+}
+
+// A confirmação pode chegar depois de uma edição em outra aba.
+export async function saveFinanceData(finance: FinanceData, expected?: FinanceData): Promise<void> {
   const db = await getDb();
-  await db.put('financeStore', { key: 'state', value: finance });
+  const tx = db.transaction('financeStore', 'readwrite');
+  if (expected) {
+    const current = await tx.store.get('state');
+    if (JSON.stringify(normalizeFinance(current?.value)) !== JSON.stringify(expected)) {
+      await tx.done;
+      throw new Error('Os dados financeiros mudaram.');
+    }
+  }
+  await tx.store.put({ key: 'state', value: finance });
+  await tx.done;
 }

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../app/AppContext';
+import { resetVoiceContext } from '../services/engine/voiceEngine';
 import { askMeridianAssistant } from '../services/meridianAiService';
 import {
   getSavedNeuralVoiceMode,
@@ -119,7 +120,7 @@ export function MeridianAssistantBar() {
   }, []);
 
   const handleSubmit = useCallback(
-    async (promptText: string) => {
+    async (promptText: string, fromVoice = false) => {
       const clean = promptText.trim();
       if (!clean || thinking) return;
 
@@ -144,47 +145,49 @@ export function MeridianAssistantBar() {
         setVoiceProgress('');
         setUnderstoodText(res.understoodText || clean);
         setReplyText(res.reply);
+        if (res.route) {
+          navigate(res.route);
+          setOpen(false);
+        }
 
         if (!mutedSpeech) {
           setVoiceNotice('');
           setVoiceProgress('');
-          void speakMeridianNeural(res.reply, '', {
+          void speakMeridianNeural(res.speechText, '', {
             overrideMode: voiceMode,
             isError: res.isError,
             onAudioStart: () => setSpeaking(true),
             onAudioEnd: () => {
               setSpeaking(false);
-              if (res.expectFollowUp) {
+              if (fromVoice && res.expectFollowUp) {
                 window.setTimeout(() => startListeningRef.current?.(), 180);
               }
             },
           }).then(() => {
             setSpeaking(false);
           });
-        } else if (res.expectFollowUp) {
+        } else if (fromVoice && res.expectFollowUp) {
           window.setTimeout(() => startListeningRef.current?.(), 250);
         }
 
+        if (res.actionSummary) await refreshData({ skipCloudPush: true });
         if (res.actionSummary && res.undo) {
-          await refreshData();
           setUndoInfo({ summary: res.actionSummary, fn: res.undo });
           undoTimerRef.current = window.setTimeout(() => {
             setUndoInfo(null);
           }, 10_000);
         }
-      } catch (err) {
+      } catch {
         setSyncingVoice(false);
         setVoiceProgress('');
         setReplyText('');
         playVoiceCue('error');
-        setErrorText(
-          err instanceof Error ? err.message : 'Não foi possível processar o comando.'
-        );
+        setErrorText('Não consegui concluir o pedido. Confira seus registros.');
       } finally {
         setThinking(false);
       }
     },
-    [mutedSpeech, refreshData, stopListening, thinking, voiceMode]
+    [navigate, mutedSpeech, refreshData, stopListening, thinking, voiceMode]
   );
 
   const startListening = useCallback(() => {
@@ -222,7 +225,7 @@ export function MeridianAssistantBar() {
       rec.onend = () => {
         setListening(false);
         if (latestTranscript) {
-          void handleSubmit(latestTranscript);
+          void handleSubmit(latestTranscript, true);
         }
       };
 
@@ -294,10 +297,19 @@ export function MeridianAssistantBar() {
       window.clearTimeout(undoTimerRef.current);
       undoTimerRef.current = null;
     }
-    await fn();
-    await refreshData();
+    try {
+      await fn();
+      await refreshData({ skipCloudPush: true });
+    } catch {
+      setErrorText('Não consegui desfazer. Confira os registros.');
+      return;
+    }
     showToast('Ação desfeita com sucesso.', 'info');
   };
+
+  useEffect(() => {
+    if (!open) resetVoiceContext();
+  }, [open]);
 
   if (!open) return null;
 

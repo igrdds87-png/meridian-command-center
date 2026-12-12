@@ -1,4 +1,4 @@
-import { processVoiceCommand } from './engine/voiceEngine';
+import { processVoiceCommand, type VoiceEngineResult } from './engine/voiceEngine';
 
 export function sanitizeGeminiApiKey(raw: string): string {
   return String(raw || '').replace(/[\s\r\n"']/g, '').trim();
@@ -16,14 +16,7 @@ export function saveStoredGroqApiKey(_raw: string): void {
   // motor 100% local
 }
 
-export interface MeridianAiResult {
-  reply: string;
-  understoodText?: string;
-  actionSummary?: string;
-  undo?: () => Promise<void>;
-  expectFollowUp?: boolean;
-  isError?: boolean;
-}
+export type MeridianAiResult = VoiceEngineResult;
 
 export async function testGeminiApiKey(
   _rawApiKey: string
