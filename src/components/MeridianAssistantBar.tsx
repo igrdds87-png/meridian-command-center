@@ -40,7 +40,6 @@ interface SpeechRecognitionEventLike {
 }
 
 interface SpeechRecognitionLike {
-  processLocally: boolean;
   lang: string;
   interimResults: boolean;
   continuous: boolean;
@@ -202,23 +201,18 @@ export function MeridianAssistantBar() {
     const active = () => session.current === id;
     type LocalRecognizer = {
       new (): SpeechRecognitionLike;
-      available?: (options: { langs: string[]; processLocally: true }) => Promise<string>;
     };
     const win = window as unknown as {
       SpeechRecognition?: LocalRecognizer;
       webkitSpeechRecognition?: LocalRecognizer;
     };
     const Recognition = win.SpeechRecognition || win.webkitSpeechRecognition;
-    const unavailable = 'Reconhecimento offline em português indisponível. Verifique o navegador e o pacote de idioma pt-BR.';
+    const unavailable = 'Reconhecimento de voz indisponível neste navegador. Digite seu comando.'
     setErrorText('');
     setListening(true);
     let until = 0;
     try {
-      if (!Recognition || !('processLocally' in Recognition.prototype)) throw new Error();
-      if (Recognition.available &&
-          await Recognition.available({ langs: ['pt-BR'], processLocally: true }) !== 'available') {
-        throw new Error();
-      }
+      if (!Recognition) throw new Error();
       if (!active()) return;
       playVoiceCue('start');
 
@@ -226,7 +220,6 @@ export function MeridianAssistantBar() {
         if (!active()) return;
         setListenStatus(Date.now() < until ? 'Aguardando comando…' : 'Diga “Meridian” para ativar.');
         const rec = new Recognition();
-        rec.processLocally = true;
         rec.lang = 'pt-BR';
         rec.interimResults = false;
         rec.continuous = false;
