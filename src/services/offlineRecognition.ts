@@ -1,4 +1,4 @@
-import { Model, type KaldiRecognizer } from 'vosk-browser';
+import { Model, type KaldiRecognizer } from '../vendor/vosk';
 
 const MODEL_URL = new URL(`${import.meta.env.BASE_URL}models/vosk-model-small-pt-0.3.tar.gz`, document.baseURI).href;
 const CACHE = 'meridian-voice-model-v1';
